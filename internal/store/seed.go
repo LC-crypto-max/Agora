@@ -14,7 +14,7 @@ var defaultCategories = []struct {
 }{
 	{"general", "综合讨论", "开源社区日常交流、想法碰撞与新人报道", 1},
 	{"engineering", "Go 与后端工程", "Go 并发、PostgreSQL 索引调优、架构演进实践", 2},
-	{"search-lab", "搜索算法试验场", "BM25、中英文分词、pg_trgm 召回与排序算法对比实验", 3},
+	{"search-lab", "搜索与检索技术", "BM25、中英文分词、pg_trgm 召回与排序算法对比实验", 3},
 	{"showcase", "作品与插件展示", "分享你为 Agora 编写的新插件、前端皮肤或小工具", 4},
 	{"feedback", "提案与 RFC", "讨论社区路线图、接口契约变更与新特性提案", 5},
 }
@@ -51,7 +51,7 @@ func (s *PostgresStore) Seed(ctx context.Context) error {
 	}
 
 	seedUsers := []model.User{
-		{Username: "admin", Email: "admin@Agora.local", DisplayName: "社区管理员", Bio: "维护 Agora 开源试验场与核心接口契约。", Role: model.RoleAdmin, PasswordHash: adminHash},
+		{Username: "admin", Email: "admin@Agora.local", DisplayName: "社区管理员", Bio: "维护 Agora 论坛，解答社区使用问题。", Role: model.RoleAdmin, PasswordHash: adminHash},
 		{Username: "linus_gopher", Email: "gopher@Agora.local", DisplayName: "小林 Gopher", Bio: "专注 Go 标准库、PostgreSQL 查询计划与高性能后端。", Role: model.RoleMember, PasswordHash: memberHash},
 		{Username: "search_hacker", Email: "search@Agora.local", DisplayName: "检索研究员", Bio: "热衷于 BM25F、中文分词和排序特征工程。", Role: model.RoleMember, PasswordHash: memberHash},
 	}
@@ -87,9 +87,9 @@ func (s *PostgresStore) Seed(ctx context.Context) error {
 		{
 			category: "general",
 			author:   "admin",
-			title:    "欢迎来到 Agora：面向开发者的 Go + PostgreSQL 开源试验场",
-			body:     "Agora 是一个轻量、无黑盒的 Go 开源论坛试验场。你可以直接在这里测试账号权限、PostgreSQL 索引策略、BM25 搜索算法以及自定义插件钩子。\n\n建议先试试顶部搜索框，切换不同排序算法（BM25F 混合精排 vs 纯 BM25 vs 时间优先），展开每条结果的「评分拆解」看看标题权重、短语命中和时效衰减是如何共同决定排名的。",
-			tags:     []string{"welcome", "Agora", "playground", "go"},
+			title:    "欢迎来到 Agora，来聊聊你最近在做的项目吧",
+			body:     "这里是 Agora 社区。你可以在综合讨论版块介绍自己，在 Go 与后端工程版块提问，也可以到作品与插件展示版块分享自己的项目。\n\n发帖前，可以先搜一下问题里的关键词。找到相关讨论后，欢迎在原帖下补充你的做法，让下一位遇到同样问题的人也能找到答案。",
+			tags:     []string{"welcome", "Agora", "community", "go"},
 			pinned:   true,
 			comments: []struct{ author, body string }{
 				{"linus_gopher", "单二进制直接跑起来的感觉太爽了，准备周末来试着接一个 Redis 缓存插件！"},
@@ -100,7 +100,7 @@ func (s *PostgresStore) Seed(ctx context.Context) error {
 			category: "search-lab",
 			author:   "search_hacker",
 			title:    "PostgreSQL + Go 混合搜索实践：为什么选择 pg_trgm 召回 + BM25F 精排？",
-			body:     "在单机 PostgreSQL 场景下做中英文混合检索，纯 tsvector 的默认 simple 配置对中文不会自动切词，而直接全表扫描又会在数据量上涨后变慢。\n\n我们的试验场采用了两阶段架构：\n1. 数据库层用 tsvector + pg_trgm GIN 索引（或自动降级 ILIKE）快速召回候选帖子和评论；\n2. Go 层用中英文混合分词器（英文词元 + 中文二元 bigram）计算 BM25F 多字段得分，标题权重 3.2、标签权重 2.4、正文 1.0、评论 0.65，再叠加精确短语加分与热度/时间衰减。\n\n欢迎大家在 internal/search 里实现自己的 Ranker 接口来做 A/B 对比！",
+			body:     "在单机 PostgreSQL 场景下做中英文混合检索，纯 tsvector 的默认 simple 配置对中文不会自动切词，而直接全表扫描又会在数据量上涨后变慢。\n\nAgora 的站内搜索分为两步：\n1. 数据库层用 tsvector + pg_trgm GIN 索引（或自动降级 ILIKE）快速召回候选帖子和评论；\n2. Go 层用中英文混合分词器（英文词元 + 中文二元 bigram）计算 BM25F 多字段得分，标题权重 3.2、标签权重 2.4、正文 1.0、评论 0.65，再叠加精确短语加分与热度/时间衰减。\n\n欢迎大家在 internal/search 里实现自己的 Ranker 接口来做 A/B 对比！",
 			tags:     []string{"bm25", "search", "postgresql", "pg_trgm"},
 			comments: []struct{ author, body string }{
 				{"admin", "后续还可以加一个词频同义词表扩展，比如搜索 pg 自动命中 postgresql。"},
@@ -121,7 +121,7 @@ func (s *PostgresStore) Seed(ctx context.Context) error {
 			category: "showcase",
 			author:   "linus_gopher",
 			title:    "如何给 Agora 写一个新插件？以滑动窗口限流与事件审计为例",
-			body:     "试验场内置了 internal/plugin 注册表，任何插件只需实现 Name()、Description()、OnEvent() 和可选 Middleware() 即可挂入主流程。\n\n目前仓库自带两个参考插件：\n- rate-limiter：保护登录、注册、发帖、回帖接口免受刷屏；\n- activity-audit：监听注册、发帖、评论、点赞与搜索事件，在 /playground 页面实时可视化呈现。\n\n你可以尝试新增敏感词过滤、Webhook 通知或 Markdown 渲染增强插件。",
+			body:     "Agora 内置了 internal/plugin 注册表，任何插件只需实现 Name()、Description()、OnEvent() 和可选 Middleware() 即可挂入主流程。\n\n目前仓库自带两个参考插件：\n- rate-limiter：保护登录、注册、发帖、回帖接口免受刷屏；\n- activity-audit：监听注册、发帖、评论、点赞与搜索事件，在 /playground 页面实时可视化呈现。\n\n你可以尝试新增敏感词过滤、Webhook 通知或 Markdown 渲染增强插件。",
 			tags:     []string{"plugin", "middleware", "architecture", "go"},
 			comments: []struct{ author, body string }{
 				{"admin", "欢迎提 PR，后续我们可以把 /playground 做成插件开关控制台！"},
@@ -130,7 +130,7 @@ func (s *PostgresStore) Seed(ctx context.Context) error {
 		{
 			category: "feedback",
 			author:   "admin",
-			title:    "RFC-001：下一步最想在试验场里加入什么实验模块？",
+			title:    "RFC-001：你最希望论坛增加什么功能？",
 			body:     "目前已经落地了账号管理、Session 认证、版块发帖回帖点赞、混合搜索算法与插件事件流。接下来大家更想一起尝试哪个方向？\n\n候选列表：\n1. 向量检索（pgvector）与 BM25 的 RRF 融合排序；\n2. SSE / WebSocket 实时新回复推送；\n3. 站内 @ 提及通知与未读消息红点；\n4. Markdown 安全渲染与代码块语法高亮。\n\n直接在下方回帖投票或补充你的想法！",
 			tags:     []string{"rfc", "roadmap", "pgvector", "websocket"},
 			comments: []struct{ author, body string }{
