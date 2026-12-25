@@ -5,9 +5,9 @@
 <div class="gameplay-page">
   <section class="hero-banner hero-capsules">
     <div class="hero-banner-copy">
-      <span class="hero-kicker">🕰️ AGORA TIME CAPSULES</span>
+      <span class="hero-kicker">COMMUNITY LAB · TIME CAPSULES</span>
       <h1>社区时光胶囊馆</h1>
-      <p>把此刻对技术的预言、写给未来自己的信、或者公开立下的 Flag 加密封存。未到期前任何人都无法窥探内容，到达解锁日自动破封供全站见证！</p>
+      <p>写给未来社区的一段预言或公开 Flag。未到期前内容由服务端严格封存，到达解锁日自动公开供全站见证。</p>
     </div>
     <div class="hero-banner-actions">
       {{if not $u}}
@@ -66,8 +66,13 @@
         <div class="capsule-open-body">{{.Body}}</div>
       {{else}}
         <div class="capsule-lock-veil">
-          <span class="lock-glyph">🔐</span>
-          <p class="muted small-text">该胶囊正处于时间封印态，内容将在 <strong>{{formatTime .UnlockAt}}</strong> 自动解锁揭晓。</p>
+          <span class="lock-badge" aria-hidden="true">
+            <svg class="ui-icon" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+          </span>
+          <div class="capsule-lock-copy">
+            <strong>时间封印中</strong>
+            <p class="muted small-text">内容将在 {{formatTime .UnlockAt}} 自动解封公开</p>
+          </div>
         </div>
       {{end}}
 
