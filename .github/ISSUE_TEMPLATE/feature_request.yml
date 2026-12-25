@@ -1,0 +1,25 @@
+name: 功能提案 / 实验模块建议
+description: 提出新特性、搜索排序算法实验、插件钩子或工程改进建议
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 背景与痛点
+      description: 这个提案希望解决什么问题，或验证什么工程/算法想法？
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建议方案
+      description: 描述你期望的接口、交互、数据结构或扩展点设计。
+    validations:
+      required: true
+  - type: checkboxes
+    id: willing
+    attributes:
+      label: 参与意向
+      options:
+        - label: 我愿意提交 Pull Request 实现该提案

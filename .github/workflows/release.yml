@@ -1,0 +1,65 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Verify vet & unit tests
+        run: |
+          go vet ./...
+          go test -count=1 ./internal/...
+
+      - name: Build release archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          TARGETS=("linux/amd64" "linux/arm64" "darwin/arm64" "windows/amd64")
+          for target in "${TARGETS[@]}"; do
+            GOOS="${target%/*}"
+            GOARCH="${target#*/}"
+            STAGE="dist/stage-${GOOS}-${GOARCH}"
+            mkdir -p "${STAGE}/deploy"
+            BIN="agora"
+            if [ "$GOOS" = "windows" ]; then
+              BIN="agora.exe"
+            fi
+            CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath -ldflags="-s -w" -o "${STAGE}/${BIN}" .
+            cp LICENSE README.md "${STAGE}/"
+            cp deploy/* "${STAGE}/deploy/"
+            if [ "$GOOS" = "windows" ]; then
+              (cd "$STAGE" && zip -qr "../agora-${GOOS}-${GOARCH}.zip" .)
+            else
+              tar -czf "dist/agora-${GOOS}-${GOARCH}.tar.gz" -C "$STAGE" .
+            fi
+            rm -rf "$STAGE"
+          done
+          (cd dist && sha256sum agora-* > SHA256SUMS.txt)
+          ls -lh dist/
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" dist/agora-* dist/SHA256SUMS.txt \
+            --title "Agora ${GITHUB_REF_NAME}" \
+            --generate-notes

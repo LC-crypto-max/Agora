@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全漏洞私密报告
+    url: https://github.com/LC-crypto-max/Agora/security/advisories/new
+    about: 如发现安全漏洞，请勿公开提交 Issue，请通过 GitHub Security Advisory 私密上报。

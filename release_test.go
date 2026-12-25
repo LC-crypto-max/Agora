@@ -11,13 +11,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/LC-crypto-max/agora/internal/auth"
 	"github.com/LC-crypto-max/agora/internal/model"
 	"github.com/LC-crypto-max/agora/internal/plugin"
 	"github.com/LC-crypto-max/agora/internal/search"
 	"github.com/LC-crypto-max/agora/internal/store"
 	"github.com/LC-crypto-max/agora/internal/web"
+	"github.com/jackc/pgx/v5"
 )
 
 // Each test gets a private schema. Never fall back to the application database.

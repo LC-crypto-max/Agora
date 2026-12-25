@@ -10,9 +10,9 @@ import (
 )
 
 // Tokenize splits mixed Chinese/English text into normalized tokens for BM25 scoring.
-// - ASCII/Latin words and numbers are lowercased (keeping underscores like pg_trgm).
-// - Contiguous CJK runs produce overlapping bigrams (plus unigrams for single-character runs
-//   and for query compatibility so single-character CJK searches also match).
+//   - ASCII/Latin words and numbers are lowercased (keeping underscores like pg_trgm).
+//   - Contiguous CJK runs produce overlapping bigrams (plus unigrams for single-character runs
+//     and for query compatibility so single-character CJK searches also match).
 func Tokenize(text string) []string {
 	var tokens []string
 	var asciiBuf strings.Builder
@@ -115,7 +115,7 @@ func ExtractQueryTerms(query string) []string {
 			add(string(cjkRun[0]))
 		} else {
 			for i := 0; i < len(cjkRun)-1; i++ {
-				add(string(cjkRun[i:i+2]))
+				add(string(cjkRun[i : i+2]))
 			}
 		}
 		cjkRun = cjkRun[:0]

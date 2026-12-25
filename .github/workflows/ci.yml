@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Go Vet & PostgreSQL Tests
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: agora
+          POSTGRES_PASSWORD: agora_ci_password
+          POSTGRES_DB: agora_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U agora -d agora_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Check formatting
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "Files need gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Static analysis (go vet)
+        run: go vet ./...
+
+      - name: Enable pg_trgm extension in test DB
+        env:
+          PGPASSWORD: agora_ci_password
+        run: |
+          if command -v psql >/dev/null 2>&1; then
+            psql -h 127.0.0.1 -U agora -d agora_test -c "CREATE EXTENSION IF NOT EXISTS pg_trgm;"
+          fi
+
+      - name: Run unit & PostgreSQL integration tests
+        env:
+          TEST_DATABASE_URL: postgres://agora:agora_ci_password@127.0.0.1:5432/agora_test?sslmode=disable
+        run: go test -race -v -count=1 ./...
+
+      - name: Verify Linux amd64 release binary build
+        env:
+          GOOS: linux
+          GOARCH: amd64
+          CGO_ENABLED: "0"
+        run: go build -trimpath -ldflags="-s -w" -o bin/agora .

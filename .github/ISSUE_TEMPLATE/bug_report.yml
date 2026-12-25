@@ -1,0 +1,42 @@
+name: Bug 反馈
+description: 报告程序缺陷、异常行为或安全边界问题（高危安全漏洞请走 SECURITY.md 私密通道）
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: 感谢反馈问题！如涉及未公开的高危安全漏洞，请先阅读 `SECURITY.md` 并通过私密安全通告报告。
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 简明扼要地说明遇到了什么问题，以及预期行为是什么。
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现步骤
+      description: 请列出可复现该问题的操作步骤或请求示例。
+      placeholder: |
+        1. 启动配置（AGORA_ENV=local 或 production）
+        2. 访问路径 / 提交操作 ...
+        3. 观察到的错误现象 ...
+    validations:
+      required: true
+  - type: textarea
+    id: env
+    attributes:
+      label: 运行环境
+      placeholder: |
+        - OS: Linux / Windows / macOS
+        - Go 版本: go1.26.x
+        - PostgreSQL 版本: 17 / 19
+        - 部署方式: 本地运行 / Caddy + systemd
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 相关日志或截图（请脱敏凭据与个人隐私）
+      render: text
