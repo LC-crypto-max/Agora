@@ -1,0 +1,78 @@
+{{define "new-post-url"}}/posts/new{{if .NewPostCategory}}?category={{.NewPostCategory}}{{end}}{{end -}}
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{.Title}}</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script defer src="/static/confirm.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand-group">
+        <a href="/" class="brand">
+          <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+            <path fill="currentColor" d="M5 2h22a4 4 0 0 1 4 4v16a4 4 0 0 1-4 4H14l-8 5v-5H5a4 4 0 0 1-4-4V6a4 4 0 0 1 4-4Z"/>
+            <path d="M9 11h14M9 17h9" fill="none" stroke="white" stroke-linecap="round" stroke-width="3"/>
+          </svg>
+          <span class="brand-name">Agora</span>
+        </a>
+        <nav class="nav-links">
+          <a href="/" class="{{if or (eq .Nav "home") (eq .Nav "topic")}}active{{end}}">论坛</a>
+          <a href="/search" class="{{if eq .Nav "search"}}active{{end}}"><span>搜索</span>试验场</a>
+          {{if .CanViewEvents}}<a href="/playground" class="{{if eq .Nav "playground"}}active{{end}}">插件<span>与事件</span></a>{{end}}
+        </nav>
+      </div>
+
+      <form action="/search" method="get" class="topbar-search">
+        <input type="search" name="q" value="{{.Query}}" placeholder="搜索主题、标签或回复" aria-label="搜索论坛">
+        <button type="submit">搜索</button>
+      </form>
+
+      <div class="user-actions">
+        {{if .CurrentUser}}
+          {{if ne .Nav "home"}}<a href="{{template "new-post-url" .}}" class="btn btn-primary btn-sm new-topic">＋ 发帖</a>{{end}}
+          <a href="/account" aria-label="账号管理 · {{.CurrentUser.DisplayName}}" class="user-pill {{if eq .Nav "account"}}active{{end}}">
+            <span class="avatar-sm">{{initial .CurrentUser.DisplayName}}</span>
+            <span>{{.CurrentUser.DisplayName}}</span>
+            {{if .CurrentUser.IsAdmin}}<span class="role-badge admin">Admin</span>{{end}}
+          </a>
+          <form action="/logout" method="post" class="inline-form">
+            <button type="submit" class="btn btn-ghost btn-sm">退出</button>
+          </form>
+        {{else}}
+          <a href="/login" class="btn btn-ghost btn-sm {{if eq .Nav "login"}}active{{end}}">登录</a>
+          {{if not .RegistrationClosed}}<a href="/register" class="btn btn-primary btn-sm {{if eq .Nav "register"}}active{{end}}">注册</a>{{end}}
+        {{end}}
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    {{if .Flash}}
+      <div class="alert {{if eq .FlashType "err"}}alert-error{{else}}alert-ok{{end}}">
+        {{.Flash}}
+      </div>
+    {{end}}
+    {{if .Error}}
+      <div class="alert alert-error">{{.Error}}</div>
+    {{end}}
+
+    {{block "content" .}}{{end}}
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>Agora · Go + PostgreSQL 开源论坛{{if .Demo}}（演示版）{{end}}</span>
+      <span>
+        <a href="/search">BM25F 搜索对比</a> ·
+        {{if .CanViewEvents}}<a href="/playground">插件控制台</a> ·{{end}}
+        <a href="/api/v1/posts">JSON API</a> ·
+        <a href="/healthz">Healthz</a>
+      </span>
+    </div>
+  </footer>
+</body>
+</html>

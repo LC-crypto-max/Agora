@@ -2,10 +2,13 @@ bin/
 *.exe
 *.test
 *.out
+*.log
 *.db
 *.db-wal
 *.db-shm
+.pgdata/
+db-credentials.txt
+.env
 .idea/
 .vscode/
 tmp/
-.env

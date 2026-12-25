@@ -1,32 +1,242 @@
 package main
 
 import (
+	"bufio"
+	"context"
+	"errors"
 	"flag"
-	"log"
+	"log/slog"
 	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
 	"time"
+
+	"github.com/LC-crypto-max/agora/internal/plugin"
+	"github.com/LC-crypto-max/agora/internal/search"
+	"github.com/LC-crypto-max/agora/internal/store"
+	"github.com/LC-crypto-max/agora/internal/web"
 )
 
-func routes() *http.ServeMux {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"status":"ok"}` + "\n"))
-	})
-	return mux
-}
-
 func main() {
-	addr := flag.String("addr", "127.0.0.1:8080", "HTTP 监听地址")
+	loadDotEnv(".env")
+
+	addr := flag.String("addr", envOrDefault("AGORA_ADDR", "127.0.0.1:8080"), "HTTP 监听地址")
+	dsn := flag.String("dsn", os.Getenv("DATABASE_URL"), "PostgreSQL 连接字符串（也可通过 DATABASE_URL 环境变量提供）")
+	seed := flag.Bool("seed", false, "首次启动时自动写入演示版块、示例账号与中英文帖子")
+	migrateOnly := flag.Bool("migrate-only", false, "仅执行数据库迁移与可选种子数据后退出")
+	initAdmin := flag.String("init-admin", "", "初始化首位管理员的用户名，密码从标准输入读取")
+	adminEmail := flag.String("admin-email", "", "初始化管理员邮箱")
 	flag.Parse()
 
-	server := &http.Server{
-		Addr:              *addr,
-		Handler:           routes(),
-		ReadHeaderTimeout: 5 * time.Second,
+	envMode := envOrDefault("AGORA_ENV", "local")
+	logger := newLogger(envMode, os.Getenv("AGORA_LOG_FORMAT"), os.Getenv("AGORA_LOG_LEVEL"))
+	slog.SetDefault(logger)
+
+	if flag.NArg() != 0 || (*initAdmin != "" && (*seed || *migrateOnly)) || (*initAdmin == "") != (*adminEmail == "") {
+		logger.Error("参数错误：初始化管理员须同时指定 -init-admin 和 -admin-email，且不能与 -seed 或 -migrate-only 同用")
+		os.Exit(1)
+	}
+	opts, err := releaseOptions(envMode, os.Getenv("AGORA_PUBLIC_URL"), *addr, os.Getenv("AGORA_REGISTRATION"), *seed)
+	if err != nil {
+		logger.Error("配置校验失败", "error", err)
+		os.Exit(1)
+	}
+	opts.Logger = logger
+	production := opts.PublicOrigin != ""
+
+	if strings.TrimSpace(*dsn) == "" {
+		logger.Error("缺少 PostgreSQL 连接字符串：请设置 DATABASE_URL 环境变量、创建 .env 文件或传入 -dsn 参数")
+		os.Exit(1)
 	}
 
-	log.Printf("Agora 启动成功，监听 http://%s（健康检查: GET /healthz）", server.Addr)
-	log.Fatal(server.ListenAndServe())
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	st, err := store.NewPostgresStore(ctx, *dsn)
+	cancel()
+	if err != nil {
+		logger.Error("连接 PostgreSQL 失败，请检查 DATABASE_URL 和数据库状态")
+		os.Exit(1)
+	}
+	defer st.Close()
+
+	migCtx, migCancel := context.WithTimeout(context.Background(), 20*time.Second)
+	if err := st.Migrate(migCtx); err != nil {
+		migCancel()
+		logger.Error("数据库迁移失败", "error", err)
+		os.Exit(1)
+	}
+	if err := st.Prepare(migCtx, production); err != nil {
+		migCancel()
+		logger.Error("数据库环境校验失败", "error", err)
+		os.Exit(1)
+	}
+	if *seed {
+		if err := st.Seed(migCtx); err != nil {
+			migCancel()
+			logger.Error("初始化种子数据失败", "error", err)
+			os.Exit(1)
+		}
+	}
+	migCancel()
+
+	if *migrateOnly {
+		logger.Info("数据库迁移与初始化已完成")
+		return
+	}
+
+	if *initAdmin != "" {
+		if info, err := os.Stdin.Stat(); err != nil || info.Mode()&os.ModeCharDevice != 0 {
+			logger.Error("请通过管道输入管理员密码，请勿在命令行中写明文密码")
+			os.Exit(1)
+		}
+		if err := createAdmin(context.Background(), st, *initAdmin, *adminEmail, os.Stdin); err != nil {
+			logger.Error("初始化管理员失败", "error", err)
+			os.Exit(1)
+		}
+		logger.Info("首位管理员已创建", "username", strings.TrimSpace(*initAdmin))
+		return
+	}
+	if production {
+		checkCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err := st.CheckAdmin(checkCtx)
+		cancel()
+		if err != nil {
+			logger.Error("生产启动前置检查失败", "error", err)
+			os.Exit(1)
+		}
+	}
+
+	auditPlugin := plugin.NewActivityAuditPlugin(60)
+	rateLimitPlugin := plugin.NewRateLimiterPlugin(60, time.Minute)
+	registry := plugin.NewRegistry(rateLimitPlugin, auditPlugin)
+	searchEngine := search.NewEngine(st)
+
+	srvHandler, err := web.NewServerWithOptions(st, searchEngine, registry, auditPlugin, opts)
+	if err != nil {
+		logger.Error("初始化 Web 服务失败", "error", err)
+		os.Exit(1)
+	}
+
+	httpServer := &http.Server{
+		Addr:              *addr,
+		Handler:           srvHandler,
+		MaxHeaderBytes:    32 << 10,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
+	bgCtx, bgCancel := context.WithCancel(context.Background())
+	defer bgCancel()
+	go startSessionJanitor(bgCtx, st, logger, time.Hour)
+
+	stopCh := make(chan os.Signal, 1)
+	signal.Notify(stopCh, os.Interrupt, syscall.SIGTERM)
+
+	go func() {
+		logger.Info("Agora started",
+			"addr", httpServer.Addr,
+			"env", envMode,
+			"public_origin", opts.PublicOrigin,
+			"registration_closed", opts.RegistrationClosed,
+		)
+		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("HTTP 服务异常退出", "error", err)
+			os.Exit(1)
+		}
+	}()
+
+	<-stopCh
+	logger.Info("shutting down Agora")
+	bgCancel()
+	shutCtx, shutCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer shutCancel()
+	if err := httpServer.Shutdown(shutCtx); err != nil {
+		logger.Error("HTTP 服务优雅关闭失败", "error", err)
+	}
+}
+
+func startSessionJanitor(ctx context.Context, st store.Store, logger *slog.Logger, interval time.Duration) {
+	purge := func() {
+		pCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		n, err := st.PurgeExpiredSessions(pCtx)
+		if err != nil {
+			logger.Warn("purge expired sessions failed", "error", err)
+			return
+		}
+		if n > 0 {
+			logger.Info("purged expired sessions", "count", n)
+		}
+	}
+	purge()
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			purge()
+		}
+	}
+}
+
+func newLogger(envMode, format, levelStr string) *slog.Logger {
+	level := slog.LevelInfo
+	switch strings.ToLower(strings.TrimSpace(levelStr)) {
+	case "debug":
+		level = slog.LevelDebug
+	case "warn", "warning":
+		level = slog.LevelWarn
+	case "error":
+		level = slog.LevelError
+	}
+	opts := &slog.HandlerOptions{Level: level}
+	format = strings.ToLower(strings.TrimSpace(format))
+	if format == "" {
+		if envMode == "production" {
+			format = "json"
+		} else {
+			format = "text"
+		}
+	}
+	if format == "json" {
+		return slog.New(slog.NewJSONHandler(os.Stdout, opts))
+	}
+	return slog.New(slog.NewTextHandler(os.Stdout, opts))
+}
+
+func envOrDefault(key, fallback string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func loadDotEnv(path string) {
+	f, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		k = strings.TrimSpace(k)
+		v = strings.Trim(strings.TrimSpace(v), `"'`)
+		if k != "" && os.Getenv(k) == "" {
+			_ = os.Setenv(k, v)
+		}
+	}
 }

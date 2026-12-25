@@ -1,0 +1,38 @@
+{{define "content"}}
+{{$d := .Data}}
+<div class="auth-col">
+  <div class="card">
+    <h1>登录 Agora</h1>
+    <p class="muted">支持使用用户名或注册邮箱登录。</p>
+
+    <form action="/login" method="post" class="stack-form">
+      <input type="hidden" name="next" value="{{$d.Next}}">
+      <div class="form-row">
+        <label for="login">用户名或邮箱</label>
+        <input id="login" type="text" name="login" value="{{$d.Login}}" required autofocus placeholder="输入用户名或邮箱">
+      </div>
+      <div class="form-row">
+        <label for="password">密码</label>
+        <input id="password" type="password" name="password" required placeholder="输入你的密码">
+      </div>
+      <button type="submit" class="btn btn-primary">登录</button>
+    </form>
+
+    {{if .Demo}}
+    <div class="demo-box">
+      <strong>本地演示账号</strong>
+      <div>管理员：<code>admin</code> / <code>Admin1234!</code></div>
+      <div>普通成员：<code>linus_gopher</code> / <code>Member1234!</code></div>
+    </div>
+
+    {{end}}
+    {{if not .RegistrationClosed}}
+    <p class="muted small-text mt-14">
+      还没有账号？<a href="/register?next={{$d.Next}}" class="text-link">立即注册 →</a>
+    </p>
+    {{else}}
+    <p class="muted small-text">本站暂未开放注册。</p>
+    {{end}}
+  </div>
+</div>
+{{end}}

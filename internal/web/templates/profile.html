@@ -1,0 +1,60 @@
+{{define "content"}}
+{{$d := .Data}}
+{{$p := $d.Profile}}
+
+<div class="narrow-col">
+  <div class="card">
+    <div class="author-inline">
+      <span class="avatar-lg">{{initial $p.DisplayName}}</span>
+      <div>
+        <h1 class="heading-tight">{{$p.DisplayName}}</h1>
+        <div class="muted">
+          @{{$p.Username}} · <span class="role-badge {{if $p.IsAdmin}}admin{{end}}">{{$p.Role}}</span>{{if $p.IsBanned}} · <span class="role-badge banned">已停用</span>{{end}} · 加入于 {{formatTime $p.CreatedAt}}
+        </div>
+      </div>
+    </div>
+    {{if $p.Bio}}
+      <p class="mt-14">{{$p.Bio}}</p>
+    {{else}}
+      <p class="muted mt-14">这位成员还没有填写个人简介。</p>
+    {{end}}
+  </div>
+
+  <div class="two-col-grid">
+    <div class="card">
+      <h2>Ta 的主题（{{$p.PostCount}}）</h2>
+      {{if not $d.Posts}}
+        <p class="muted">暂无主题。</p>
+      {{else}}
+        <ul class="event-list">
+          {{range $d.Posts}}
+            <li class="event-item">
+              <a href="/posts/{{.ID}}" class="text-link">{{.Title}}</a>
+              <span class="muted small-text">{{timeAgo .CreatedAt}}</span>
+            </li>
+          {{end}}
+        </ul>
+      {{end}}
+    </div>
+
+    <div class="card">
+      <h2>最近回复（{{$p.CommentCount}}）</h2>
+      {{if not $d.Comments}}
+        <p class="muted">暂无回复。</p>
+      {{else}}
+        <ul class="event-list">
+          {{range $d.Comments}}
+            <li class="event-item">
+              <div>
+                <a href="/posts/{{.PostID}}#comment-{{.ID}}" class="text-link">{{.PostTitle}}</a>
+                <div class="muted small-text">{{excerpt .Body 60}}</div>
+              </div>
+              <span class="muted small-text">{{timeAgo .CreatedAt}}</span>
+            </li>
+          {{end}}
+        </ul>
+      {{end}}
+    </div>
+  </div>
+</div>
+{{end}}

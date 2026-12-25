@@ -1,0 +1,38 @@
+{{define "content"}}
+{{$d := .Data}}
+<div class="auth-col">
+  <div class="card">
+    <h1>注册新账号</h1>
+    <p class="muted">加入开源论坛试验场，发帖讨论或测试你的新模块。</p>
+
+    <form action="/register" method="post" class="stack-form">
+      <input type="hidden" name="next" value="{{$d.Next}}">
+      <div class="form-row">
+        <label for="username">用户名</label>
+        <input id="username" type="text" name="username" value="{{$d.Username}}" required minlength="3" maxlength="24" placeholder="3-24 位字母、数字、下划线或短横线">
+      </div>
+      <div class="form-row">
+        <label for="email">邮箱</label>
+        <input id="email" type="email" name="email" value="{{$d.Email}}" required placeholder="you@example.com">
+      </div>
+      <div class="form-row">
+        <label for="display_name">显示昵称 <span class="muted">（可选，默认同用户名）</span></label>
+        <input id="display_name" type="text" name="display_name" value="{{$d.DisplayName}}" maxlength="40" placeholder="在帖子与回复中展示的名称">
+      </div>
+      <div class="form-row">
+        <label for="password">密码</label>
+        <input id="password" type="password" name="password" required minlength="8" placeholder="至少 8 位字符">
+      </div>
+      <div class="form-row">
+        <label for="confirm_password">确认密码</label>
+        <input id="confirm_password" type="password" name="confirm_password" required minlength="8" placeholder="再次输入密码">
+      </div>
+      <button type="submit" class="btn btn-primary">注册并登录</button>
+    </form>
+
+    <p class="muted small-text mt-14">
+      已有账号？<a href="/login?next={{$d.Next}}" class="text-link">返回登录 →</a>
+    </p>
+  </div>
+</div>
+{{end}}

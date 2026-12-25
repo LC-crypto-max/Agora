@@ -1,0 +1,86 @@
+{{define "content"}}
+{{$d := .Data}}
+<div class="narrow-col">
+  <div class="card">
+    <div class="card-head">
+      <div>
+        <h1>Agora 试验场控制台</h1>
+        <p class="muted">查看当前挂载的扩展插件、可插拔搜索算法与实时事件流，方便多人协作调试。</p>
+      </div>
+      <a href="/api/v1/plugins" class="btn btn-ghost btn-xs">JSON API</a>
+    </div>
+
+    <div class="stats-grid stats-grid-4">
+      <div class="stat-box">
+        <div class="stat-num">{{$d.Stats.UserCount}}</div>
+        <div class="stat-label">注册用户</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num">{{$d.Stats.PostCount}}</div>
+        <div class="stat-label">主题总数</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num">{{$d.Stats.CommentCount}}</div>
+        <div class="stat-label">评论总数</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num">{{if $d.Stats.PgTrgmEnabled}}ON{{else}}Fallback{{end}}</div>
+        <div class="stat-label">pg_trgm 索引</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="two-col-grid">
+    <div class="card">
+      <h2>已加载插件（{{len $d.Plugins}}）</h2>
+      <ul class="event-list">
+        {{range $d.Plugins}}
+          <li class="event-item event-item-stack">
+            <div>
+              <strong>{{.Name}}</strong>
+              {{if .HasHTTP}}<span class="badge badge-cat">HTTP Middleware</span>{{end}}
+            </div>
+            <span class="muted small-text">{{.Description}}</span>
+          </li>
+        {{end}}
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2>可插拔搜索排序器（{{len $d.Algorithms}}）</h2>
+      <ul class="event-list">
+        {{range $d.Algorithms}}
+          <li class="event-item event-item-stack">
+            <div>
+              <strong>{{.Name}}</strong> <code>{{.ID}}</code>
+            </div>
+            <span class="muted small-text">{{.Description}}</span>
+          </li>
+        {{end}}
+      </ul>
+      <div class="mt-12">
+        <a href="/search?q=PostgreSQL+BM25" class="text-link">前往搜索试验场对比算法效果 →</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>实时事件审计流（来自 <code>activity-audit</code> 插件）</h2>
+    {{if not $d.Events}}
+      <p class="muted">当前会话尚未产生新事件。尝试登录、发帖、点赞或执行一次搜索后刷新本页即可看到事件流。</p>
+    {{else}}
+      <ul class="event-list">
+        {{range $d.Events}}
+          <li class="event-item">
+            <div>
+              <code>{{.Type}}</code>
+              <strong>{{.Actor}}</strong> — {{.Summary}}
+            </div>
+            <span class="muted small-text">{{formatTime .Timestamp}}</span>
+          </li>
+        {{end}}
+      </ul>
+    {{end}}
+  </div>
+</div>
+{{end}}

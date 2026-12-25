@@ -1,0 +1,42 @@
+{{define "content"}}
+{{$d := .Data}}
+<div class="narrow-col">
+  <div class="breadcrumb">
+    <a href="{{if eq $d.Mode "edit"}}/posts/{{$d.PostID}}{{else}}/{{end}}">← 返回</a>
+  </div>
+
+  <div class="card">
+    <h1>{{if eq $d.Mode "edit"}}编辑主题{{else}}发布新主题{{end}}</h1>
+    <form action="{{if eq $d.Mode "edit"}}/posts/{{$d.PostID}}/edit{{else}}/posts{{end}}" method="post" class="stack-form">
+      <div class="form-row">
+        <label for="category_id">所属版块</label>
+        <select id="category_id" name="category_id" required>
+          {{range $d.Categories}}
+            <option value="{{.ID}}" {{if eq $d.CategoryID .ID}}selected{{end}}>{{.Name}} — {{.Description}}</option>
+          {{end}}
+        </select>
+      </div>
+
+      <div class="form-row">
+        <label for="title">主题标题</label>
+        <input id="title" type="text" name="title" value="{{$d.Title}}" required minlength="3" maxlength="140" placeholder="一句话说清你的问题、实验或分享">
+      </div>
+
+      <div class="form-row">
+        <label for="tags">标签 <span class="muted">（可选，逗号分隔，最多 6 个，如：go, postgresql, bm25）</span></label>
+        <input id="tags" type="text" name="tags" value="{{$d.Tags}}" placeholder="go, postgresql, search">
+      </div>
+
+      <div class="form-row">
+        <label for="body">正文内容</label>
+        <textarea id="body" name="body" rows="10" required minlength="6" placeholder="支持多段落纯文本内容，详细说明背景、思路或实验结论…">{{$d.Body}}</textarea>
+      </div>
+
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">{{if eq $d.Mode "edit"}}保存修改{{else}}发布主题{{end}}</button>
+        <a href="{{if eq $d.Mode "edit"}}/posts/{{$d.PostID}}{{else}}/{{end}}" class="btn btn-ghost">取消</a>
+      </div>
+    </form>
+  </div>
+</div>
+{{end}}

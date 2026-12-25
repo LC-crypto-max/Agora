@@ -1,0 +1,183 @@
+{{define "content"}}
+{{$d := .Data}}
+{{$u := $d.User}}
+
+<div class="narrow-col">
+  <div class="card">
+    <div class="card-head">
+      <div class="author-inline">
+        <span class="avatar-lg">{{initial $u.DisplayName}}</span>
+        <div>
+          <h1 class="heading-tight">{{$u.DisplayName}}</h1>
+          <div class="muted">
+            @{{$u.Username}} · {{$u.Email}} ·
+            <span class="role-badge {{if $u.IsAdmin}}admin{{end}}">{{$u.Role}}</span>
+          </div>
+        </div>
+      </div>
+      <a href="/u/{{$u.Username}}" class="btn btn-ghost btn-sm">查看公开主页</a>
+    </div>
+    <div class="muted small-text">
+      加入于 {{formatTime $u.CreatedAt}} · 共发布 {{$u.PostCount}} 篇主题 · 发表 {{$u.CommentCount}} 条回复
+    </div>
+  </div>
+
+  <div class="two-col-grid">
+    <div class="card">
+      <h2>个人资料</h2>
+      <form action="/account/profile" method="post" class="stack-form">
+        <div class="form-row">
+          <label for="display_name">显示昵称</label>
+          <input id="display_name" type="text" name="display_name" value="{{$u.DisplayName}}" required maxlength="40">
+        </div>
+        <div class="form-row">
+          <label for="bio">个人简介</label>
+          <textarea id="bio" name="bio" rows="4" maxlength="300" placeholder="介绍一下你关注的技术方向或实验项目…">{{$u.Bio}}</textarea>
+        </div>
+        <button type="submit" class="btn btn-primary btn-sm">保存资料</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>安全与密码</h2>
+      <form action="/account/password" method="post" class="stack-form">
+        <div class="form-row">
+          <label for="current_password">当前密码</label>
+          <input id="current_password" type="password" name="current_password" required>
+        </div>
+        <div class="form-row">
+          <label for="new_password">新密码（至少 8 位）</label>
+          <input id="new_password" type="password" name="new_password" required minlength="8">
+        </div>
+        <div class="form-row">
+          <label for="confirm_password">确认新密码</label>
+          <input id="confirm_password" type="password" name="confirm_password" required minlength="8">
+        </div>
+        <button type="submit" class="btn btn-primary btn-sm">修改密码</button>
+      </form>
+
+      <hr class="divider">
+      <form action="/account/logout-all" method="post" data-confirm="确认清除所有设备的登录会话吗？">
+        <button type="submit" class="btn btn-danger btn-sm">下线所有设备会话</button>
+      </form>
+    </div>
+  </div>
+
+  {{if $u.IsAdmin}}
+  <div class="card">
+    <h2>管理员 · 成员角色与账号治理</h2>
+    <div class="table-scroll">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>用户</th>
+          <th>邮箱</th>
+          <th>发帖 / 回复</th>
+          <th>角色与状态</th>
+          <th>操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range $d.AllUsers}}
+        <tr>
+          <td><a href="/u/{{.Username}}" class="text-link">{{.DisplayName}}</a> <span class="muted">@{{.Username}}</span></td>
+          <td class="muted">{{.Email}}</td>
+          <td>{{.PostCount}} / {{.CommentCount}}</td>
+          <td>
+            <span class="role-badge {{if eq .Role "admin"}}admin{{end}}">{{.Role}}</span>
+            {{if .IsBanned}}<span class="role-badge banned">已停用</span>{{end}}
+          </td>
+          <td>
+            {{if ne .ID $u.ID}}
+              <div class="owner-actions">
+                <form action="/account/users/{{.ID}}/role" method="post" class="inline-form">
+                  {{if eq .Role "admin"}}
+                    <input type="hidden" name="role" value="member">
+                    <button type="submit" class="btn btn-ghost btn-xs">设为成员</button>
+                  {{else}}
+                    <input type="hidden" name="role" value="admin">
+                    <button type="submit" class="btn btn-ghost btn-xs">设为管理员</button>
+                  {{end}}
+                </form>
+                {{if ne .Role "admin"}}
+                  <form action="/account/users/{{.ID}}/ban" method="post" class="inline-form" data-confirm="{{if .IsBanned}}确认恢复账号 @{{.Username}} 吗？{{else}}确认停用账号 @{{.Username}} 并立即撤销其所有会话吗？{{end}}">
+                    <input type="hidden" name="banned" value="{{if .IsBanned}}0{{else}}1{{end}}">
+                    {{if .IsBanned}}
+                      <button type="submit" class="btn btn-ghost btn-xs">恢复账号</button>
+                    {{else}}
+                      <button type="submit" class="btn btn-danger btn-xs">停用账号</button>
+                    {{end}}
+                  </form>
+                {{end}}
+              </div>
+            {{else}}
+              <span class="muted small-text">当前账号</span>
+            {{end}}
+          </td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>管理员 · 最近治理日志</h2>
+    {{if not $d.ModerationLogs}}
+      <p class="muted">暂无管理治理记录。</p>
+    {{else}}
+      <ul class="event-list">
+        {{range $d.ModerationLogs}}
+          <li class="event-item">
+            <div>
+              <code>{{.Action}}</code>
+              <strong>@{{.ActorUsername}}</strong>
+              <span class="muted">{{.TargetType}}#{{.TargetID}}</span>
+              {{if .Detail}}<span>— {{.Detail}}</span>{{end}}
+            </div>
+            <span class="muted small-text">{{formatTime .CreatedAt}}</span>
+          </li>
+        {{end}}
+      </ul>
+    {{end}}
+  </div>
+  {{end}}
+
+  <div class="two-col-grid">
+    <div class="card">
+      <h2>我发布的主题（{{len $d.Posts}}）</h2>
+      {{if not $d.Posts}}
+        <p class="muted">还没有发布过主题。</p>
+      {{else}}
+        <ul class="event-list">
+          {{range $d.Posts}}
+            <li class="event-item">
+              <a href="/posts/{{.ID}}" class="text-link">{{.Title}}</a>
+              <span class="muted small-text">▲ {{.LikeCount}} · 💬 {{.CommentCount}}</span>
+            </li>
+          {{end}}
+        </ul>
+      {{end}}
+    </div>
+
+    <div class="card">
+      <h2>我发表的回复（{{len $d.Comments}}）</h2>
+      {{if not $d.Comments}}
+        <p class="muted">还没有发表过回复。</p>
+      {{else}}
+        <ul class="event-list">
+          {{range $d.Comments}}
+            <li class="event-item">
+              <div>
+                <a href="/posts/{{.PostID}}#comment-{{.ID}}" class="text-link">{{.PostTitle}}</a>
+                <div class="muted small-text">{{excerpt .Body 60}}</div>
+              </div>
+              <span class="muted small-text">{{timeAgo .CreatedAt}}</span>
+            </li>
+          {{end}}
+        </ul>
+      {{end}}
+    </div>
+  </div>
+</div>
+{{end}}

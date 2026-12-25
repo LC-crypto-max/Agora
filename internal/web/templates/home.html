@@ -1,0 +1,116 @@
+{{define "categories"}}
+{{$d := .}}
+<nav class="cat-list" aria-label="版块导航">
+  <a href="{{$d.Link "category" ""}}" class="cat-item {{if not $d.Filter.CategorySlug}}active{{end}}">
+    <span>全部讨论</span><span class="count-pill">{{$d.Stats.PostCount}}</span>
+  </a>
+  {{range $d.Categories}}
+    <a href="{{$d.Link "category" .Slug}}" class="cat-item {{if eq $d.Filter.CategorySlug .Slug}}active{{end}}">
+      <span>{{.Name}}</span><span class="count-pill">{{.PostCount}}</span>
+    </a>
+  {{end}}
+</nav>
+{{end}}
+
+{{define "content"}}
+{{$d := .Data}}
+{{$f := $d.Filter}}
+<div class="forum-grid">
+  <aside class="sidebar">
+    <section class="card category-panel">
+      <h2>版块导航</h2>
+      {{template "categories" $d}}
+    </section>
+    <section class="card community-panel">
+      <h2>社区概况</h2>
+      <dl class="community-counts">
+        <div><dt>主题</dt><dd>{{$d.Stats.PostCount}}</dd></div>
+        <div><dt>回复</dt><dd>{{$d.Stats.CommentCount}}</dd></div>
+        <div><dt>成员</dt><dd>{{$d.Stats.UserCount}}</dd></div>
+      </dl>
+      {{if .CanViewEvents}}<a href="/playground" class="text-link">查看 {{len $d.Plugins}} 个插件与事件流 →</a>{{end}}
+    </section>
+  </aside>
+
+  <section class="feed-col" aria-label="主题列表">
+    <div class="feed-heading">
+      <h1>{{if $d.Category}}{{$d.Category.Name}}{{else}}全部讨论{{end}}</h1>
+      <span class="muted small-text">{{$d.Total}} 个主题</span>
+      <a class="btn btn-primary btn-sm" href="{{template "new-post-url" .}}">＋ 发帖</a>
+    </div>
+    {{if $d.Category}}<p class="category-desc">{{$d.Category.Description}}</p>{{end}}
+    <details class="mobile-categories card">
+      <summary>切换版块</summary>
+      {{template "categories" $d}}
+    </details>
+    <div class="feed-toolbar">
+      <nav class="sort-tabs" aria-label="主题排序">
+        <a href="{{$d.Link "sort" "active"}}" class="tab" {{if eq $f.Sort "active"}}aria-current="page"{{end}}>最近活跃</a>
+        <a href="{{$d.Link "sort" "latest"}}" class="tab" {{if eq $f.Sort "latest"}}aria-current="page"{{end}}>最新发布</a>
+        <a href="{{$d.Link "sort" "hot"}}" class="tab" {{if eq $f.Sort "hot"}}aria-current="page"{{end}}>热门讨论</a>
+      </nav>
+      {{if $f.Unanswered}}
+        <a class="reply-toggle active" href="{{$d.Link "unanswered" ""}}" aria-label="取消暂无回复筛选">暂无回复 ×</a>
+      {{else}}
+        <a class="reply-toggle" href="{{$d.Link "unanswered" "1"}}">暂无回复</a>
+      {{end}}
+    </div>
+    {{if $f.Tag}}
+      <div><a class="filter-chip" href="{{$d.Link "tag" ""}}" aria-label="移除标签 {{$f.Tag}}">#{{$f.Tag}} ×</a></div>
+    {{end}}
+    {{if not $d.Posts}}
+      <div class="card empty-state">
+        {{if gt $d.Total 0}}
+          <h2>这一页没有主题</h2>
+          <a href="{{$d.Link "page" 1}}" class="text-link">回到第一页</a>
+        {{else if or $f.Tag $f.Unanswered}}
+          <h2>没有符合条件的主题</h2>
+          <a href="/?category={{$f.CategorySlug}}&sort={{$f.Sort}}" class="text-link">清除筛选</a>
+        {{else}}
+          <h2>这里还没有主题</h2>
+          <a href="{{template "new-post-url" .}}" class="btn btn-primary">发布第一篇主题</a>
+        {{end}}
+      </div>
+    {{else}}
+      <div class="card discussion-list">
+        {{range $d.Posts}}
+        <article class="post-card">
+          <a href="/u/{{.AuthorUsername}}" class="topic-avatar tone-{{avatarTone .AuthorID}}" aria-label="{{.AuthorDisplayName}} 的主页">{{initial .AuthorDisplayName}}</a>
+          <div class="topic-main">
+            <h2 class="post-title">{{if .IsPinned}}<span class="badge badge-pin">置顶</span> {{end}}{{if .IsLocked}}<span class="badge badge-lock">已锁定</span> {{end}}<a href="/posts/{{.ID}}">{{.Title}}</a></h2>
+            <p class="post-excerpt">{{excerpt .Body 140}}</p>
+            <div class="post-badges">
+              <a href="{{$d.Link "category" .CategorySlug}}" class="badge badge-cat">{{.CategoryName}}</a>
+              {{range .Tags}}<a href="{{$d.Link "tag" .}}" class="topic-tag">#{{.}}</a>{{end}}
+            </div>
+            <div class="topic-byline">
+              <a href="/u/{{.AuthorUsername}}">{{.AuthorDisplayName}}</a>
+              {{if eq .AuthorRole "admin"}}<span class="role-badge admin">管理员</span>{{end}}
+              <span>· {{.LikeCount}} 赞</span><span>· {{.ViewCount}} 浏览</span>
+            </div>
+          </div>
+          {{if .LatestReply}}
+            <a class="topic-activity" href="/posts/{{.ID}}#comment-{{.LatestReply.ID}}" title="查看最新回复 · {{formatTime .LatestReply.CreatedAt}}">
+              <strong>{{.CommentCount}} 回复</strong>
+              <span>{{.LatestReply.AuthorDisplayName}}</span>
+              <time>{{timeAgo .LatestReply.CreatedAt}}</time>
+            </a>
+          {{else}}
+            <a class="topic-activity" href="/posts/{{.ID}}#reply">
+              <strong>写第一条回复</strong><span>{{timeAgo .CreatedAt}}发布</span>
+            </a>
+          {{end}}
+        </article>
+        {{end}}
+      </div>
+      {{if gt $d.TotalPages 1}}
+      <nav class="pagination" aria-label="主题分页">
+        {{if gt $d.Page 1}}<a href="{{$d.Link "page" (sub $d.Page 1)}}" class="btn btn-ghost btn-sm">← 上一页</a>{{end}}
+        <span class="muted">第 {{$d.Page}} / {{$d.TotalPages}} 页</span>
+        {{if lt $d.Page $d.TotalPages}}<a href="{{$d.Link "page" (add $d.Page 1)}}" class="btn btn-ghost btn-sm">下一页 →</a>{{end}}
+      </nav>
+      {{end}}
+    {{end}}
+  </section>
+</div>
+{{end}}

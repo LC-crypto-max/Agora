@@ -1,0 +1,120 @@
+{{define "content"}}
+{{$d := .Data}}
+{{$p := $d.Post}}
+{{$u := .CurrentUser}}
+
+<div class="narrow-col">
+  <div class="breadcrumb">
+    <a href="/">← 返回论坛</a>
+    <span>/</span>
+    <a href="/?category={{$p.CategorySlug}}">{{$p.CategoryName}}</a>
+  </div>
+
+  <article class="card detail-card">
+    <div class="post-badges">
+      {{if $p.IsPinned}}<span class="badge badge-pin">置顶</span>{{end}}
+      {{if $p.IsLocked}}<span class="badge badge-lock">已锁定</span>{{end}}
+      <a href="/?category={{$p.CategorySlug}}" class="badge badge-cat">{{$p.CategoryName}}</a>
+      {{range $p.Tags}}
+        <a href="/?tag={{.}}" class="badge badge-tag">#{{.}}</a>
+      {{end}}
+    </div>
+
+    <h1 class="detail-title">{{$p.Title}}</h1>
+
+    <div class="detail-meta">
+      <a href="/u/{{$p.AuthorUsername}}" class="author-inline">
+        <span class="avatar-sm">{{initial $p.AuthorDisplayName}}</span>
+        <div>
+          <strong>{{$p.AuthorDisplayName}}</strong>
+          <span class="muted">@{{$p.AuthorUsername}}</span>
+          {{if eq $p.AuthorRole "admin"}}<span class="role-badge admin">Admin</span>{{end}}
+        </div>
+      </a>
+      <div class="muted small-text">
+        发布于 {{formatTime $p.CreatedAt}} · 浏览 {{$p.ViewCount}} · 回复 {{$p.CommentCount}}
+      </div>
+    </div>
+
+    <div class="detail-body">{{$p.Body}}</div>
+
+    <div class="detail-actions">
+      {{if $u}}
+      <form action="/posts/{{$p.ID}}/like" method="post" class="inline-form">
+        <button type="submit" class="btn {{if $p.LikedByViewer}}btn-primary{{else}}btn-ghost{{end}} btn-sm">
+          ▲ {{if $p.LikedByViewer}}已赞{{else}}点赞{{end}} ({{$p.LikeCount}})
+        </button>
+      </form>
+      {{else}}
+        <a href="/login?next=/posts/{{$p.ID}}" class="btn btn-ghost btn-sm">登录后点赞 ({{$p.LikeCount}})</a>
+      {{end}}
+
+      {{if canModify $u $p.AuthorID}}
+        <div class="owner-actions">
+          {{if and $u $u.IsAdmin}}
+            <form action="/posts/{{$p.ID}}/pin" method="post" class="inline-form">
+              <button type="submit" class="btn btn-ghost btn-sm">{{if $p.IsPinned}}取消置顶{{else}}置顶{{end}}</button>
+            </form>
+            <form action="/posts/{{$p.ID}}/lock" method="post" class="inline-form">
+              <button type="submit" class="btn btn-ghost btn-sm">{{if $p.IsLocked}}解锁回复{{else}}锁定主题{{end}}</button>
+            </form>
+          {{end}}
+          <a href="/posts/{{$p.ID}}/edit" class="btn btn-ghost btn-sm">编辑</a>
+          <form action="/posts/{{$p.ID}}/delete" method="post" class="inline-form" data-confirm="确认删除这篇主题及其所有回复吗？">
+            <button type="submit" class="btn btn-danger btn-sm">删除</button>
+          </form>
+        </div>
+      {{end}}
+    </div>
+  </article>
+
+  <section class="comments-section">
+    <h2 class="section-heading">全部回复（{{len $d.Comments}}）</h2>
+
+    {{if not $d.Comments}}
+      <div class="card muted">暂时还没有回复，来发表第一条评论吧。</div>
+    {{else}}
+      <div class="comment-list">
+        {{range $idx, $cm := $d.Comments}}
+        <div class="card comment-card" id="comment-{{$cm.ID}}">
+          <div class="comment-head">
+            <a href="/u/{{$cm.AuthorUsername}}" class="author-inline">
+              <span class="avatar-xs">{{initial $cm.AuthorDisplayName}}</span>
+              <strong>{{$cm.AuthorDisplayName}}</strong>
+              <span class="muted">@{{$cm.AuthorUsername}}</span>
+              {{if eq $cm.AuthorRole "admin"}}<span class="role-badge admin">Admin</span>{{end}}
+            </a>
+            <div class="comment-meta">
+              <a class="muted small-text" href="#comment-{{$cm.ID}}" title="本楼链接">#{{add $idx 1}} · {{timeAgo $cm.CreatedAt}}</a>
+              {{if canModify $u $cm.AuthorID}}
+                <form action="/comments/{{$cm.ID}}/delete" method="post" class="inline-form" data-confirm="确认删除这条回复？">
+                  <button type="submit" class="link-danger">删除</button>
+                </form>
+              {{end}}
+            </div>
+          </div>
+          <div class="comment-body">{{$cm.Body}}</div>
+        </div>
+        {{end}}
+      </div>
+    {{end}}
+
+    <div class="card reply-card" id="reply">
+      {{if and $p.IsLocked (not (and $u $u.IsAdmin))}}
+        <p class="muted">该主题已被管理员锁定，暂不接受新回复。</p>
+      {{else if $u}}
+        <h3>发表回复{{if $p.IsLocked}} <span class="badge badge-lock">管理员可回复锁定主题</span>{{end}}</h3>
+        <form action="/posts/{{$p.ID}}/comments" method="post" class="stack-form">
+          <textarea name="body" rows="4" required minlength="2" maxlength="5000" placeholder="写下你的观点、实验数据或补充说明…"></textarea>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">提交回复</button>
+          </div>
+        </form>
+      {{else}}
+        <p class="muted">登录后即可参与讨论和点赞。</p>
+        <a href="/login?next=/posts/{{$p.ID}}" class="btn btn-primary btn-sm">去登录</a>
+      {{end}}
+    </div>
+  </section>
+</div>
+{{end}}

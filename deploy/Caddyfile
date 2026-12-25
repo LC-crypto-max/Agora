@@ -1,0 +1,31 @@
+# Replace forum.example.com with your real public domain before reloading Caddy.
+# Agora requires a single trusted same-host reverse proxy that overwrites
+# X-Forwarded-For and X-Forwarded-Proto rather than appending untrusted headers.
+
+forum.example.com {
+	encode zstd gzip
+
+	request_body {
+		max_size 512KB
+	}
+
+	reverse_proxy 127.0.0.1:8080 {
+		header_up Host {host}
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Forwarded-For {remote_host}
+
+		transport http {
+			dial_timeout 5s
+			response_header_timeout 25s
+		}
+	}
+
+	log {
+		output file /var/log/caddy/agora.log {
+			roll_size 50MiB
+			roll_keep 10
+			roll_keep_for 336h
+		}
+		format json
+	}
+}
