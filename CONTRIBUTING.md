@@ -1,6 +1,6 @@
 # 参与 Agora 贡献指南（Contributing Guide）
 
-欢迎参与 **Agora** 开源论坛与算法试验场的建设！无论你是想修复 Bug、优化前端交互、尝试新的搜索排序算法，还是编写一个可插拔的功能扩展，都可以按本指南快速上手。
+欢迎参与 **Agora** 开源论坛的开发。你可以从修复问题、改进发帖和阅读体验、优化站内搜索或编写社区管理插件入手。
 
 ## 1. 开发环境准备
 
@@ -26,7 +26,7 @@ go vet ./...
 go test -race -v -count=1 ./...
 ```
 
-## 2. 作为「试验场」的两种推荐扩展方式
+## 2. 扩展站内搜索与论坛插件
 
 ### A. 新增搜索排序算法（`internal/search`）
 实现 `search.Ranker` 接口并在 `search.NewEngine` 中注册，即可自动出现在 `/search` 页面下拉框与 `GET /api/v1/search?algo=<id>` 接口中，直接与 `bm25f`、`bm25_pure`、`recent` 做效果与评分拆解对比：

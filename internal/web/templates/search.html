@@ -4,7 +4,7 @@
   <div class="card search-lab-card">
     <div class="card-head">
       <div>
-        <h1>搜索试验场</h1>
+        <h1>站内搜索</h1>
       </div>
       <a href="/api/v1/search?q={{$d.Query}}&algo={{$d.Algorithm}}&category={{$d.Category}}" class="btn btn-ghost btn-xs">JSON 结果</a>
     </div>
@@ -12,12 +12,12 @@
     <form action="/search" method="get" class="search-form">
       <div class="search-input-row">
         <input type="search" name="q" value="{{$d.Query}}" aria-label="搜索关键词" placeholder="输入中英文关键词" {{if not $d.Query}}autofocus{{end}}>
-        <button type="submit" class="btn btn-primary">检索</button>
+        <button type="submit" class="btn btn-primary">搜索</button>
       </div>
 
       <div class="search-controls">
         <label>
-          <span>排序算法</span>
+          <span>排序方式</span>
           <select name="algo">
             {{range $d.Algorithms}}
               <option value="{{.ID}}" {{if eq $d.Algorithm .ID}}selected{{end}}>{{.Name}}</option>
@@ -37,7 +37,7 @@
     </form>
 
     <details class="search-notes" {{if not $d.Query}}open{{end}}>
-      <summary>算法说明与分词结果</summary>
+      <summary>搜索原理与分词结果</summary>
       <p class="muted">PostgreSQL 候选召回（<code>tsvector</code>{{if $d.Stats.PgTrgmEnabled}} + <code>pg_trgm</code>{{else}} + <code>ILIKE</code>{{end}}）+ Go 可插拔排序器实时对比</p>
       {{if $d.Query}}
         <span class="muted">分词结果：{{range $d.Tokens}}<code>{{.}}</code> {{end}}</span>
@@ -60,7 +60,7 @@
 
   {{if eq $d.Query ""}}
     <div class="card empty-state">
-      <h3>试试这些实验查询</h3>
+      <h3>搜索示例</h3>
       <div class="sample-queries">
         <a href="/search?q=BM25+PostgreSQL&algo=bm25f" class="badge badge-tag">BM25 PostgreSQL</a>
         <a href="/search?q=索引+事务&algo=bm25f" class="badge badge-tag">索引 事务</a>

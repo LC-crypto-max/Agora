@@ -160,7 +160,7 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.render(w, r, "home.html", http.StatusOK, PageData{
-		Title:           "Agora · Go + PostgreSQL 开源论坛试验场",
+		Title:           "全部讨论 · Agora 论坛",
 		Nav:             "home",
 		NewPostCategory: filter.CategorySlug,
 		Data: homeViewData{
@@ -572,7 +572,7 @@ func (s *Server) handlePlaygroundPage(w http.ResponseWriter, r *http.Request) {
 		events = s.audit.RecentEvents(30)
 	}
 	s.render(w, r, "playground.html", http.StatusOK, PageData{
-		Title: "试验场控制台 · Agora",
+		Title: "插件与事件 · Agora",
 		Nav:   "playground",
 		Data: playgroundViewData{
 			Stats:      stats,

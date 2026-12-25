@@ -52,7 +52,7 @@ func (s *Server) handleSearchPage(w http.ResponseWriter, r *http.Request) {
 			map[string]string{"algorithm": activeAlgo, "hits": strconv.Itoa(len(results))})
 	}
 
-	title := "搜索试验场 · Agora"
+	title := "站内搜索 · Agora"
 	if q != "" {
 		title = fmt.Sprintf("搜索：%s · Agora", q)
 	}
