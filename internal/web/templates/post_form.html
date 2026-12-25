@@ -1,39 +1,128 @@
 {{define "content"}}
 {{$d := .Data}}
-<div class="narrow-col">
+<div class="narrow-col wide-editor">
   <div class="breadcrumb">
     <a href="{{if eq $d.Mode "edit"}}/posts/{{$d.PostID}}{{else}}/{{end}}">← 返回</a>
   </div>
 
   <div class="card">
-    <h1>{{if eq $d.Mode "edit"}}编辑主题{{else}}发布新主题{{end}}</h1>
-    <form action="{{if eq $d.Mode "edit"}}/posts/{{$d.PostID}}/edit{{else}}/posts{{end}}" method="post" class="stack-form">
+    <div class="card-head">
+      <h1>{{if eq $d.Mode "edit"}}编辑内容{{else}}创作新内容{{end}}</h1>
+      <span id="draft-status" class="muted small-text"></span>
+    </div>
+    <form action="{{if eq $d.Mode "edit"}}/posts/{{$d.PostID}}/edit{{else}}/posts{{end}}" method="post" class="stack-form" data-draft-key="post-form-{{$d.Mode}}-{{$d.PostID}}">
+      <div class="two-col-grid">
+        <div class="form-row">
+          <label for="category_id">所属版块</label>
+          <select id="category_id" name="category_id" required>
+            {{range $d.Categories}}
+              <option value="{{.ID}}" {{if eq $d.CategoryID .ID}}selected{{end}}>{{.Name}} — {{.Description}}</option>
+            {{end}}
+          </select>
+        </div>
+
+        <div class="form-row">
+          <label for="post_type">内容形态</label>
+          <select id="post_type" name="post_type">
+            <option value="discussion" {{if or (eq $d.PostType "") (eq $d.PostType "discussion")}}selected{{end}}>💬 社区讨论（贴吧盖楼模式）</option>
+            <option value="article" {{if eq $d.PostType "article"}}selected{{end}}>📖 专栏博客（自动目录 TOC + 段落批注）</option>
+            <option value="debate" {{if eq $d.PostType "debate"}}selected{{end}}>⚖️ 正反辩论台（Kialo 风格阵营交锋）</option>
+            <option value="question" {{if eq $d.PostType "question"}}selected{{end}}>❓ 技术问答（支持 XP 悬赏与采纳答案）</option>
+          </select>
+        </div>
+      </div>
+
       <div class="form-row">
-        <label for="category_id">所属版块</label>
-        <select id="category_id" name="category_id" required>
-          {{range $d.Categories}}
-            <option value="{{.ID}}" {{if eq $d.CategoryID .ID}}selected{{end}}>{{.Name}} — {{.Description}}</option>
+        <label for="title">标题</label>
+        <input id="title" type="text" name="title" value="{{$d.Title}}" required minlength="3" maxlength="140" placeholder="一句话说清你的文章主题、问题或讨论议题">
+      </div>
+
+      <div class="two-col-grid">
+        <div class="form-row">
+          <label for="tags">标签 <span class="muted">（逗号分隔，最多 6 个）</span></label>
+          <input id="tags" type="text" name="tags" value="{{$d.Tags}}" placeholder="go, postgresql, architecture">
+        </div>
+
+        <div class="form-row">
+          <label for="series_name">所属专栏 / 系列 <span class="muted">（可选，博客连载聚合）</span></label>
+          <input id="series_name" type="text" name="series_name" value="{{$d.SeriesName}}" maxlength="60" placeholder="例如：Go 高性能实战系列">
+        </div>
+      </div>
+
+      <details class="extra-fields">
+        <summary>高级选项：正反辩论立场、问答 XP 悬赏、封面图 URL{{if eq $d.Mode "create"}}、发起投票{{else}}、修改摘要{{end}}</summary>
+        <div class="stack-form mt-12">
+          <div class="two-col-grid">
+            <div class="form-row">
+              <label for="pro_label">正方观点标签（辩论台生效）</label>
+              <input id="pro_label" type="text" name="pro_label" value="{{$d.ProLabel}}" maxlength="40" placeholder="例如：单体优先，保持架构简单">
+            </div>
+            <div class="form-row">
+              <label for="con_label">反方观点标签（辩论台生效）</label>
+              <input id="con_label" type="text" name="con_label" value="{{$d.ConLabel}}" maxlength="40" placeholder="例如：尽早拆分微服务">
+            </div>
+          </div>
+          {{if eq $d.Mode "create"}}
+          <div class="form-row">
+            <label for="bounty_xp">悬赏经验值（仅「技术问答」生效，从个人经验质押，采纳最佳答案后自动发放给答主）</label>
+            <select id="bounty_xp" name="bounty_xp">
+              <option value="0">不设悬赏</option>
+              <option value="20">🏆 悬赏 20 XP</option>
+              <option value="50">🏆 悬赏 50 XP</option>
+              <option value="100">🏆 悬赏 100 XP</option>
+              <option value="200">🏆 悬赏 200 XP</option>
+            </select>
+          </div>
           {{end}}
-        </select>
-      </div>
+          <div class="form-row">
+            <label for="cover_url">文章封面图 URL（仅限 HTTPS）</label>
+            <input id="cover_url" type="url" name="cover_url" value="{{$d.CoverURL}}" placeholder="https://example.com/cover.png">
+          </div>
+          {{if eq $d.Mode "create"}}
+          <div class="form-row">
+            <label for="poll_question">附带投票问题（可选）</label>
+            <input id="poll_question" type="text" name="poll_question" value="{{$d.PollQuestion}}" maxlength="180" placeholder="例如：你更倾向哪种实时通信方案？">
+          </div>
+          <div class="form-row">
+            <label for="poll_options">投票选项（每行一个，2-6 项）</label>
+            <textarea id="poll_options" name="poll_options" rows="3" placeholder="SSE + PG LISTEN/NOTIFY&#10;WebSocket&#10;长轮询">{{$d.PollOptions}}</textarea>
+          </div>
+          {{else}}
+          <div class="form-row">
+            <label for="edit_summary">本次修订说明（记录在编辑历史中）</label>
+            <input id="edit_summary" type="text" name="edit_summary" maxlength="140" placeholder="例如：补充了基准测试数据与代码示例">
+          </div>
+          {{end}}
+        </div>
+      </details>
 
       <div class="form-row">
-        <label for="title">主题标题</label>
-        <input id="title" type="text" name="title" value="{{$d.Title}}" required minlength="3" maxlength="140" placeholder="一句话说清你的问题、实验或分享">
-      </div>
+        <div class="editor-header">
+          <label for="body">正文内容（支持 GFM Markdown、代码块、表格、任务列表、@提及 与 #楼层引用）</label>
+          <div class="md-toolbar" data-md-toolbar="body">
+            <button type="button" data-md-wrap="**" title="加粗"><strong>B</strong></button>
+            <button type="button" data-md-wrap="*" title="斜体"><em>I</em></button>
+            <button type="button" data-md-prefix="## " title="二级标题">H2</button>
+            <button type="button" data-md-wrap="`" title="行内代码">Code</button>
+            <button type="button" data-md-block="code" title="代码块">{ }</button>
+            <button type="button" data-md-prefix="> " title="引用">❝</button>
+            <button type="button" data-md-block="table" title="插入表格">表格</button>
+            <button type="button" data-md-wikilink title="插入双向知识链接">[[双链]]</button>
+            <button type="button" class="btn-preview-toggle" data-preview-target="body" data-preview-out="post-preview-pane">👁 实时预览</button>
+          </div>
+        </div>
 
-      <div class="form-row">
-        <label for="tags">标签 <span class="muted">（可选，逗号分隔，最多 6 个，如：go, postgresql, bm25）</span></label>
-        <input id="tags" type="text" name="tags" value="{{$d.Tags}}" placeholder="go, postgresql, search">
-      </div>
-
-      <div class="form-row">
-        <label for="body">正文内容</label>
-        <textarea id="body" name="body" rows="10" required minlength="6" placeholder="支持多段落纯文本内容，详细说明背景、思路或实验结论…">{{$d.Body}}</textarea>
+        <div class="editor-split">
+          <div class="editor-input-wrap">
+            <textarea id="body" name="body" rows="14" required minlength="6" data-mention-input placeholder="支持 Markdown 排版：&#10;## 背景&#10;- 使用 @username 提及成员&#10;- 支持代码块、表格与任务列表">{{$d.Body}}</textarea>
+            <div class="mention-menu hidden" id="mention-menu"></div>
+          </div>
+          <div id="post-preview-pane" class="preview-pane markdown-body hidden"></div>
+        </div>
       </div>
 
       <div class="form-actions">
-        <button type="submit" class="btn btn-primary">{{if eq $d.Mode "edit"}}保存修改{{else}}发布主题{{end}}</button>
+        <button type="submit" class="btn btn-primary">{{if eq $d.Mode "edit"}}保存修改{{else}}立即发布{{end}}</button>
         <a href="{{if eq $d.Mode "edit"}}/posts/{{$d.PostID}}{{else}}/{{end}}" class="btn btn-ghost">取消</a>
       </div>
     </form>

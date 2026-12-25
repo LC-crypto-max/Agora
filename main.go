@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/LC-crypto-max/agora/internal/plugin"
+	"github.com/LC-crypto-max/agora/internal/realtime"
 	"github.com/LC-crypto-max/agora/internal/search"
 	"github.com/LC-crypto-max/agora/internal/store"
 	"github.com/LC-crypto-max/agora/internal/web"
@@ -38,7 +39,9 @@ func main() {
 		logger.Error("参数错误：初始化管理员须同时指定 -init-admin 和 -admin-email，且不能与 -seed 或 -migrate-only 同用")
 		os.Exit(1)
 	}
-	opts, err := releaseOptions(envMode, os.Getenv("AGORA_PUBLIC_URL"), *addr, os.Getenv("AGORA_REGISTRATION"), *seed)
+	allowNonLoopback := strings.EqualFold(strings.TrimSpace(os.Getenv("AGORA_ALLOW_NON_LOOPBACK")), "1") ||
+		strings.EqualFold(strings.TrimSpace(os.Getenv("AGORA_ALLOW_NON_LOOPBACK")), "true")
+	opts, err := releaseOptionsWithBind(envMode, os.Getenv("AGORA_PUBLIC_URL"), *addr, os.Getenv("AGORA_REGISTRATION"), *seed, allowNonLoopback)
 	if err != nil {
 		logger.Error("配置校验失败", "error", err)
 		os.Exit(1)
@@ -107,8 +110,16 @@ func main() {
 		}
 	}
 
+	bgCtx, bgCancel := context.WithCancel(context.Background())
+	defer bgCancel()
+
+	broker := realtime.NewBroker(logger)
+	broker.AttachPostgres(st.Pool())
+	broker.StartPostgresListener(bgCtx, *dsn)
+	opts.Broker = broker
+
 	auditPlugin := plugin.NewActivityAuditPlugin(60)
-	rateLimitPlugin := plugin.NewRateLimiterPlugin(60, time.Minute)
+	rateLimitPlugin := plugin.NewRateLimiterPlugin(120, time.Minute)
 	registry := plugin.NewRegistry(rateLimitPlugin, auditPlugin)
 	searchEngine := search.NewEngine(st)
 
@@ -128,8 +139,6 @@ func main() {
 		IdleTimeout:       60 * time.Second,
 	}
 
-	bgCtx, bgCancel := context.WithCancel(context.Background())
-	defer bgCancel()
 	go startSessionJanitor(bgCtx, st, logger, time.Hour)
 
 	stopCh := make(chan os.Signal, 1)

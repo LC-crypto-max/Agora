@@ -1,0 +1,94 @@
+{{define "content"}}
+{{$d := .Data}}
+{{$u := .CurrentUser}}
+
+<div class="gameplay-page">
+  <section class="hero-banner hero-capsules">
+    <div class="hero-banner-copy">
+      <span class="hero-kicker">🕰️ AGORA TIME CAPSULES</span>
+      <h1>社区时光胶囊馆</h1>
+      <p>把此刻对技术的预言、写给未来自己的信、或者公开立下的 Flag 加密封存。未到期前任何人都无法窥探内容，到达解锁日自动破封供全站见证！</p>
+    </div>
+    <div class="hero-banner-actions">
+      {{if not $u}}
+        <a href="/login?next=/capsules" class="btn btn-primary btn-sm">登录后封存胶囊</a>
+      {{else}}
+        <span class="xp-wallet-pill">封存奖励：<strong>+12 XP</strong></span>
+      {{end}}
+    </div>
+  </section>
+
+  {{if $u}}
+  <details class="card create-game-card">
+    <summary>＋ 封存一枚新的时光胶囊</summary>
+    <form action="/capsules" method="post" class="stack-form mt-14">
+      <div class="two-col-grid">
+        <div class="form-row">
+          <label for="cap-title">胶囊封面标题（封存期间全站可见）</label>
+          <input id="cap-title" type="text" name="title" required minlength="3" maxlength="110" placeholder="例如：给 2027 年自己的 Go 架构 Flag">
+        </div>
+        <div class="form-row">
+          <label for="cap-days">多少天后自动破封</label>
+          <select id="cap-days" name="unlock_days">
+            <option value="7">7 天后开启</option>
+            <option value="30" selected>30 天后开启</option>
+            <option value="90">90 天后开启</option>
+            <option value="180">半年后开启</option>
+            <option value="365">1 年后开启</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row">
+        <label for="cap-body">封存内容（到期前服务端严格隐藏，到期后公开揭晓）</label>
+        <textarea id="cap-body" name="body" rows="4" required minlength="6" maxlength="3000" placeholder="写下你的预言、目标或给未来社区的一段话…"></textarea>
+      </div>
+      <button type="submit" class="btn btn-primary btn-sm">🔒 加密封存 (+12 XP)</button>
+    </form>
+  </details>
+  {{end}}
+
+  <div class="capsule-grid">
+    {{range $d.Capsules}}
+    {{$clv := levelInfo .AuthorXP}}
+    <article class="card capsule-card {{if .IsUnlocked}}capsule-unlocked{{else}}capsule-sealed{{end}}">
+      <div class="pred-top">
+        {{if .IsUnlocked}}
+          <span class="badge badge-solved">🔓 已破封揭晓</span>
+        {{else}}
+          <span class="badge badge-debate">🔒 封印中 · 还剩 {{.DaysRemaining}} 天</span>
+        {{end}}
+        <span class="muted small-text">开启日：{{formatTime .UnlockAt}}</span>
+      </div>
+
+      <h2 class="pred-title">{{.Title}}</h2>
+
+      {{if .IsUnlocked}}
+        <div class="capsule-open-body">{{.Body}}</div>
+      {{else}}
+        <div class="capsule-lock-veil">
+          <span class="lock-glyph">🔐</span>
+          <p class="muted small-text">该胶囊正处于时间封印态，内容将在 <strong>{{formatTime .UnlockAt}}</strong> 自动解锁揭晓。</p>
+        </div>
+      {{end}}
+
+      <div class="capsule-foot">
+        <a href="/u/{{.AuthorUsername}}" class="author-inline" data-user-card="{{.AuthorUsername}}">
+          <span class="avatar-xs">{{initial .AuthorDisplayName}}</span>
+          <strong>{{.AuthorDisplayName}}</strong>
+          <span class="lv-badge lv-tier-{{$clv.Tier}}">Lv.{{$clv.Level}}</span>
+        </a>
+        {{if $u}}
+          <form action="/capsules/{{.ID}}/witness" method="post" class="inline-form" data-ajax-witness>
+            <button type="submit" class="quick-like-btn {{if .WitnessedByViewer}}active{{end}}">
+              👁 <span data-witness-label>{{if .WitnessedByViewer}}已见证{{else}}围观见证{{end}}</span> (<span data-witness-count>{{.WitnessCount}}</span>)
+            </button>
+          </form>
+        {{else}}
+          <span class="muted small-text">👁 {{.WitnessCount}} 人见证</span>
+        {{end}}
+      </div>
+    </article>
+    {{end}}
+  </div>
+</div>
+{{end}}

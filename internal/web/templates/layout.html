@@ -3,12 +3,23 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#2446c8">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>{{.Title}}</title>
-  <link rel="stylesheet" href="/static/style.css">
-  <script defer src="/static/confirm.js"></script>
+  {{if .MetaDescription}}<meta name="description" content="{{.MetaDescription}}">{{end}}
+  <meta property="og:title" content="{{.Title}}">
+  {{if .MetaDescription}}<meta property="og:description" content="{{.MetaDescription}}">{{end}}
+  {{if .MetaImage}}<meta property="og:image" content="{{.MetaImage}}">{{end}}
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="alternate" type="application/rss+xml" title="Agora RSS 订阅" href="/feed.xml">
+  <link rel="stylesheet" href="/static/style.css?v={{.AssetVersion}}">
+  <script defer src="/static/confirm.js?v={{.AssetVersion}}"></script>
+  <script defer src="/static/agora.js?v={{.AssetVersion}}"></script>
 </head>
-<body>
+<body data-authenticated="{{if .CurrentUser}}1{{else}}0{{end}}" data-user-id="{{if .CurrentUser}}{{.CurrentUser.ID}}{{else}}0{{end}}">
   <header class="topbar">
     <div class="container topbar-inner">
       <div class="brand-group">
@@ -19,24 +30,60 @@
           </svg>
           <span class="brand-name">Agora</span>
         </a>
-        <nav class="nav-links">
-          <a href="/" class="{{if or (eq .Nav "home") (eq .Nav "topic")}}active{{end}}">论坛</a>
+        <nav class="nav-links" aria-label="主导航">
+          <a href="/" class="{{if or (eq .Nav "home") (eq .Nav "topic")}}active{{end}}">广场</a>
+          <a href="/graph" class="{{if eq .Nav "graph"}}active{{end}}">知识<span>图谱</span></a>
+          <a href="/predictions" class="{{if eq .Nav "predictions"}}active{{end}}">预测<span>市场</span></a>
+          <a href="/capsules" class="{{if eq .Nav "capsules"}}active{{end}}">时光<span>胶囊</span></a>
+          <a href="/?type=debate&sort=hot">辩论<span>台</span></a>
           <a href="/search" class="{{if eq .Nav "search"}}active{{end}}"><span>站内</span>搜索</a>
-          {{if .CanViewEvents}}<a href="/playground" class="{{if eq .Nav "playground"}}active{{end}}">插件<span>与事件</span></a>{{end}}
+          {{if .CanViewEvents}}<a href="/playground" class="{{if eq .Nav "playground"}}active{{end}}">插件</a>{{end}}
         </nav>
       </div>
 
       <form action="/search" method="get" class="topbar-search">
-        <input type="search" name="q" value="{{.Query}}" placeholder="搜索主题、标签或回复" aria-label="搜索论坛">
-        <button type="submit">搜索</button>
+        <svg class="ui-icon search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="site-search-input" type="search" name="q" value="{{.Query}}" placeholder="搜索主题、专栏或双链…" aria-label="搜索论坛">
+        <kbd class="search-kbd">/</kbd>
       </form>
 
       <div class="user-actions">
+        <button type="button" class="icon-btn" data-open-dialog="cmd-palette-dialog" aria-label="打开命令面板" title="命令面板 (Ctrl+K)">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 3a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3H6a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3V6a3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3h12a3 3 0 0 0 3-3 3 3 0 0 0-3-3z"/></svg>
+        </button>
+        <button type="button" class="icon-btn" data-theme-toggle aria-label="切换深色/浅色主题" title="切换主题 (t)">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18z" fill="currentColor"/></svg>
+        </button>
+        <button type="button" class="icon-btn" data-open-dialog="shortcuts-dialog" aria-label="键盘快捷键" title="快捷键帮助 (?)">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 5 0c0 1.5-2.5 2-2.5 3.5"/><circle cx="12" cy="17" r="0.75" fill="currentColor"/></svg>
+        </button>
+
         {{if .CurrentUser}}
-          {{if ne .Nav "home"}}<a href="{{template "new-post-url" .}}" class="btn btn-primary btn-sm new-topic">＋ 发帖</a>{{end}}
+          <div class="notif-wrap">
+            <button type="button" class="icon-btn notif-bell" id="notif-bell-btn" popovertarget="notif-popover" aria-label="站内通知" title="站内通知">
+              <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+              <span id="notif-badge" class="notif-badge {{if eq .UnreadNotifications 0}}hidden{{end}}">{{.UnreadNotifications}}</span>
+            </button>
+            <div id="notif-popover" popover class="popover-panel notif-popover">
+              <div class="popover-head">
+                <strong>站内通知</strong>
+                <button type="button" class="text-link btn-reset" id="notif-read-all">全部已读</button>
+              </div>
+              <div id="notif-list" class="notif-list">
+                <p class="muted small-text">点击加载通知…</p>
+              </div>
+              <div class="popover-foot">
+                <a href="/account#notifications" class="text-link small-text">在个人中心查看全部 →</a>
+              </div>
+            </div>
+          </div>
+
+          {{if ne .Nav "home"}}<a href="{{template "new-post-url" .}}" class="btn btn-primary btn-sm new-topic">＋ 创作</a>{{end}}
+          {{$lv := levelInfo .CurrentUser.XP}}
           <a href="/account" aria-label="账号管理 · {{.CurrentUser.DisplayName}}" class="user-pill {{if eq .Nav "account"}}active{{end}}">
             <span class="avatar-sm">{{initial .CurrentUser.DisplayName}}</span>
             <span>{{.CurrentUser.DisplayName}}</span>
+            <span class="lv-badge lv-tier-{{$lv.Tier}}">Lv.{{$lv.Level}}</span>
             {{if .CurrentUser.IsAdmin}}<span class="role-badge admin">Admin</span>{{end}}
           </a>
           <form action="/logout" method="post" class="inline-form">
@@ -63,13 +110,161 @@
     {{block "content" .}}{{end}}
   </main>
 
+  <div id="danmaku-stage" class="danmaku-stage hidden" aria-hidden="true"></div>
+  <div id="user-hover-card" class="user-hover-card glass-panel hidden" role="tooltip"></div>
+
+  <aside id="peek-drawer" class="peek-drawer glass-panel hidden" aria-label="主题悬浮速览窗">
+    <div class="peek-head">
+      <div class="peek-head-left">
+        <span class="badge badge-cat" id="peek-category">速览</span>
+        <strong id="peek-title">加载中…</strong>
+      </div>
+      <div class="action-group">
+        <a id="peek-full-link" href="/" class="btn btn-primary btn-xs">全屏阅读 ↗</a>
+        <button type="button" class="icon-btn" id="peek-close" aria-label="关闭速览窗">✕</button>
+      </div>
+    </div>
+    <div id="peek-body" class="peek-body"></div>
+  </aside>
+
+  <section id="lounge-widget" class="lounge-widget" aria-label="实时广场聊天悬浮窗">
+    <button type="button" id="lounge-toggle-btn" class="lounge-fab glass-panel" aria-expanded="false">
+      <span class="pulse-dot"></span>
+      <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+      <span>实时广场</span>
+      <span id="lounge-online-pill" class="lounge-count">1</span>
+    </button>
+    <div id="lounge-panel" class="lounge-panel glass-panel hidden">
+      <div class="lounge-head">
+        <div class="lounge-head-title">
+          <span class="pulse-dot"></span>
+          <strong>Agora 实时广场</strong>
+          <span class="muted small-text"><span id="lounge-online-text">1</span> 在线</span>
+        </div>
+        <div class="action-group">
+          <button type="button" class="btn btn-ghost btn-xs" id="danmaku-toggle-btn" title="开关全屏飘屏弹幕">弹幕: 关</button>
+          <button type="button" class="icon-btn" id="lounge-close-btn" aria-label="收起聊天窗">✕</button>
+        </div>
+      </div>
+      <div id="lounge-messages" class="lounge-messages">
+        <p class="muted small-text">正在连接实时广场…</p>
+      </div>
+      {{if .CurrentUser}}
+      <form id="lounge-form" class="lounge-form">
+        <div class="lounge-opts">
+          <label class="small-text"><input type="checkbox" id="lounge-danmaku-chk" checked> 同步发射弹幕</label>
+          <select id="lounge-tone" aria-label="弹幕颜色">
+            <option value="blue">钴蓝</option>
+            <option value="emerald">翡翠</option>
+            <option value="amber">暖珀</option>
+            <option value="pink">霓粉</option>
+            <option value="violet">星紫</option>
+          </select>
+        </div>
+        <div class="lounge-input-row">
+          <input id="lounge-input" type="text" required maxlength="240" placeholder="说点什么，或发射一条实时弹幕…">
+          <button type="submit" class="btn btn-primary btn-xs">发送</button>
+        </div>
+      </form>
+      {{else}}
+      <div class="lounge-guest muted small-text">
+        <a href="/login" class="text-link">登录后</a>即可加入实时广场畅聊与发射弹幕
+      </div>
+      {{end}}
+    </div>
+  </section>
+
+  <nav class="floating-dock glass-panel" aria-label="灵动快捷坞">
+    <a href="/" class="dock-item {{if eq .Nav "home"}}active{{end}}" title="社区广场">
+      <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>
+      <small>广场</small>
+    </a>
+    <a href="/graph" class="dock-item {{if eq .Nav "graph"}}active{{end}}" title="知识图谱">
+      <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/><path d="M8.6 7.5 15.4 7.5M7.5 8.6l3.2 6.8M16.5 8.6l-3.2 6.8"/></svg>
+      <small>图谱</small>
+    </a>
+    <a href="/predictions" class="dock-item {{if eq .Nav "predictions"}}active{{end}}" title="经验预测市场">
+      <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg>
+      <small>预测</small>
+    </a>
+    <a href="/capsules" class="dock-item {{if eq .Nav "capsules"}}active{{end}}" title="时光胶囊">
+      <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+      <small>胶囊</small>
+    </a>
+    <span class="dock-sep" aria-hidden="true"></span>
+    <button type="button" class="dock-item" data-toggle-lounge title="实时广场悬浮窗">
+      <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      <small>聊天</small>
+    </button>
+    <button type="button" class="dock-item" data-toggle-danmaku title="全屏弹幕开关">
+      <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M8 12h12M5 17h9"/></svg>
+      <small>弹幕</small>
+    </button>
+    <button type="button" class="dock-item" data-open-dialog="cmd-palette-dialog" title="命令面板 Ctrl+K">
+      <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 3a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3H6a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3V6a3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3h12a3 3 0 0 0 3-3 3 3 0 0 0-3-3z"/></svg>
+      <small>命令</small>
+    </button>
+    <button type="button" class="dock-item" data-theme-toggle title="深浅主题切换">
+      <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18z" fill="currentColor"/></svg>
+      <small>主题</small>
+    </button>
+  </nav>
+
+  <div id="toast-root" class="toast-root" aria-live="polite" aria-atomic="true"></div>
+
+  <dialog id="cmd-palette-dialog" class="modal-dialog modal-lg cmd-palette">
+    <div class="cmd-search-bar">
+      <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="cmd-palette-input" type="search" placeholder="搜索主题、专栏、辩论，或直达功能（按 Enter 打开）…" autocomplete="off">
+      <button type="button" class="icon-btn" data-close-dialog="cmd-palette-dialog" aria-label="关闭">✕</button>
+    </div>
+    <div class="cmd-quick-links" id="cmd-quick-links">
+      <a href="/graph" class="cmd-item"><span>打开社区知识图谱</span><kbd>图谱</kbd></a>
+      <a href="/predictions" class="cmd-item"><span>进入社区经验预测市场</span><kbd>预测</kbd></a>
+      <a href="/capsules" class="cmd-item"><span>打开社区时光胶囊馆</span><kbd>胶囊</kbd></a>
+      <a href="/posts/new?type=debate" class="cmd-item"><span>发起正反辩论台</span><kbd>辩论</kbd></a>
+      <a href="/posts/new?type=article" class="cmd-item"><span>创作 Markdown 专栏博客</span><kbd>博客</kbd></a>
+      <a href="/posts/new?type=question" class="cmd-item"><span>发布经验悬赏问答</span><kbd>悬赏</kbd></a>
+      <a href="/?sort=recommend" class="cmd-item"><span>切换到智能推荐流</span><kbd>推荐</kbd></a>
+      <a href="/feed.xml" class="cmd-item"><span>订阅全站 RSS</span><kbd>RSS</kbd></a>
+    </div>
+    <div id="cmd-search-results" class="cmd-results hidden"></div>
+  </dialog>
+
+  <dialog id="shortcuts-dialog" class="modal-dialog">
+    <div class="modal-head">
+      <h3>键盘快捷键</h3>
+      <button type="button" class="icon-btn" data-close-dialog="shortcuts-dialog" aria-label="关闭">✕</button>
+    </div>
+    <dl class="shortcut-list">
+      <div><dt><kbd>Ctrl+K</kbd></dt><dd>打开全站命令面板（极速搜索与导航）</dd></div>
+      <div><dt><kbd>/</kbd></dt><dd>聚焦全站搜索框</dd></div>
+      <div><dt><kbd>n</kbd></dt><dd>发布新主题 / 写博客 / 发起辩论</dd></div>
+      <div><dt><kbd>r</kbd></dt><dd>在帖子页呼出悬浮回复抽屉</dd></div>
+      <div><dt><kbd>j</kbd> / <kbd>k</kbd></dt><dd>在帖子列表或楼层间上下移动</dd></div>
+      <div><dt><kbd>Enter</kbd></dt><dd>打开当前高亮的主题</dd></div>
+      <div><dt><kbd>t</kbd></dt><dd>切换深色 / 浅色模式</dd></div>
+      <div><dt><kbd>?</kbd></dt><dd>显示或关闭此帮助弹窗</dd></div>
+    </dl>
+  </dialog>
+
+  <nav class="mobile-bottom-nav" aria-label="移动端底部导航">
+    <a href="/" class="{{if or (eq .Nav "home") (eq .Nav "topic")}}active{{end}}"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><small>广场</small></a>
+    <a href="/graph" class="{{if eq .Nav "graph"}}active{{end}}"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/><path d="M8.6 7.5 15.4 7.5M7.5 8.6l3.2 6.8M16.5 8.6l-3.2 6.8"/></svg><small>图谱</small></a>
+    <a href="{{template "new-post-url" .}}" class="mobile-fab"><span>＋</span><small>创作</small></a>
+    <a href="/predictions" class="{{if eq .Nav "predictions"}}active{{end}}"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg><small>预测</small></a>
+    <a href="{{if .CurrentUser}}/account{{else}}/login{{end}}" class="{{if eq .Nav "account"}}active{{end}}"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></svg><small>{{if .CurrentUser}}我的{{else}}登录{{end}}</small></a>
+  </nav>
+
   <footer class="footer">
     <div class="container footer-inner">
-      <span>Agora · Go + PostgreSQL 开源论坛{{if .Demo}}（演示版）{{end}}</span>
+      <span>Agora · 开源知识社区与专栏博客引擎{{if .Demo}}（演示版）{{end}}</span>
       <span>
-        <a href="/search">站内搜索</a> ·
-        {{if .CanViewEvents}}<a href="/playground">插件控制台</a> ·{{end}}
-        <a href="/api/v1/posts">JSON API</a> ·
+        <a href="/graph">知识图谱</a> ·
+        <a href="/predictions">预测市场</a> ·
+        <a href="/capsules">时光胶囊</a> ·
+        <a href="/feed.xml">RSS</a> ·
+        <a href="/api/v1/posts">API</a> ·
         <a href="/healthz">Healthz</a>
       </span>
     </div>

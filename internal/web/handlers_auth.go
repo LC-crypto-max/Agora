@@ -27,14 +27,19 @@ type registerViewData struct {
 
 type accountViewData struct {
 	User           *model.User
+	Badges         []model.Badge
 	Posts          []model.Post
 	Comments       []model.Comment
+	Bookmarks      []model.Post
+	Notifications  []model.Notification
 	AllUsers       []model.User
 	ModerationLogs []model.ModerationLog
+	OpenReports    []model.Report
 }
 
 type profileViewData struct {
 	Profile  *model.User
+	Badges   []model.Badge
 	Posts    []model.Post
 	Comments []model.Comment
 }
@@ -212,12 +217,21 @@ func (s *Server) handleAccountPage(w http.ResponseWriter, r *http.Request) {
 	}
 	posts, _ := s.store.ListPostsByAuthor(r.Context(), u.ID, 20)
 	comments, _ := s.store.ListCommentsByAuthor(r.Context(), u.ID, 20)
+	bookmarks, _, _ := s.store.ListPosts(r.Context(), model.PostFilter{
+		BookmarkedOnly: true,
+		ViewerID:       u.ID,
+		Sort:           "latest",
+		Limit:          20,
+	})
+	notifications, _ := s.store.ListNotifications(r.Context(), u.ID, 20)
 
 	var allUsers []model.User
 	var modLogs []model.ModerationLog
+	var openReports []model.Report
 	if fullUser.IsAdmin() {
 		allUsers, _ = s.store.ListUsers(r.Context(), 100)
 		modLogs, _ = s.store.ListModerationLogs(r.Context(), 25)
+		openReports, _ = s.store.ListOpenReports(r.Context(), 30)
 	}
 
 	s.render(w, r, "account.html", http.StatusOK, PageData{
@@ -225,10 +239,14 @@ func (s *Server) handleAccountPage(w http.ResponseWriter, r *http.Request) {
 		Nav:   "account",
 		Data: accountViewData{
 			User:           fullUser,
+			Badges:         s.safeUserBadges(r.Context(), fullUser.ID),
 			Posts:          posts,
 			Comments:       comments,
+			Bookmarks:      bookmarks,
+			Notifications:  notifications,
 			AllUsers:       allUsers,
 			ModerationLogs: modLogs,
+			OpenReports:    openReports,
 		},
 	})
 }
@@ -398,12 +416,21 @@ func (s *Server) handleUserProfile(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "读取用户主页失败", http.StatusInternalServerError)
 		return
 	}
+	var viewerID int64
+	if u := s.currentUser(r); u != nil {
+		viewerID = u.ID
+	}
+	followers, following, followedByViewer, _ := s.store.GetFollowStats(r.Context(), profile.ID, viewerID)
+	profile.FollowerCount = followers
+	profile.FollowingCount = following
+	profile.FollowedByViewer = followedByViewer
 	posts, _ := s.store.ListPostsByAuthor(r.Context(), profile.ID, 20)
 	comments, _ := s.store.ListCommentsByAuthor(r.Context(), profile.ID, 20)
 	s.render(w, r, "profile.html", http.StatusOK, PageData{
 		Title: profile.DisplayName + " (@" + profile.Username + ") · Agora",
 		Data: profileViewData{
 			Profile:  profile,
+			Badges:   s.safeUserBadges(r.Context(), profile.ID),
 			Posts:    posts,
 			Comments: comments,
 		},
