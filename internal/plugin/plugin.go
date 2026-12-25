@@ -5,9 +5,10 @@ import (
 	"net"
 	"net/http"
 	"strconv"
-
 	"sync"
 	"time"
+
+	"github.com/LC-crypto-max/agora/internal/cache"
 )
 
 type Event struct {
@@ -146,15 +147,22 @@ func (p *ActivityAuditPlugin) RecentEvents(limit int) []Event {
 }
 
 // RateLimiterPlugin applies a lightweight sliding-window rate limit on write endpoints.
+// When an optional Redis backend is attached, limits are enforced atomically in Redis with
+// automatic fail-open fallback to local memory.
 type RateLimiterPlugin struct {
 	mu        sync.Mutex
 	maxReq    int
 	window    time.Duration
 	buckets   map[string][]time.Time
 	nextSweep time.Time
+	backend   cache.Backend
 }
 
 func NewRateLimiterPlugin(maxReq int, window time.Duration) *RateLimiterPlugin {
+	return NewRedisRateLimiterPlugin(maxReq, window, nil)
+}
+
+func NewRedisRateLimiterPlugin(maxReq int, window time.Duration, backend cache.Backend) *RateLimiterPlugin {
 	if maxReq <= 0 {
 		maxReq = 40
 	}
@@ -165,12 +173,16 @@ func NewRateLimiterPlugin(maxReq int, window time.Duration) *RateLimiterPlugin {
 		maxReq:  maxReq,
 		window:  window,
 		buckets: make(map[string][]time.Time),
+		backend: backend,
 	}
 }
 
 func (p *RateLimiterPlugin) Name() string        { return "write-rate-limiter" }
 func (p *RateLimiterPlugin) HasMiddleware() bool { return true }
 func (p *RateLimiterPlugin) Description() string {
+	if p.backend != nil {
+		return "基于 Redis 原子计数的分布式防刷限流中间件（断连自动降级本地滑动窗口），保护登录、发帖与搜索接口"
+	}
 	return "基于滑动时间窗口的写接口防刷中间件，保护登录、注册、发帖与回帖接口"
 }
 
@@ -190,6 +202,19 @@ func (p *RateLimiterPlugin) Middleware(next http.Handler) http.Handler {
 		} else if r.URL.Path == "/login" || r.URL.Path == "/register" {
 			key = "auth:" + key
 			limit = min(10, limit)
+		}
+
+		if p.backend != nil {
+			allowed, retryAfter, err := p.backend.RateLimitAllow(r.Context(), "agora:rl:"+key, limit, p.window)
+			if err == nil {
+				if !allowed {
+					w.Header().Set("Retry-After", strconv.Itoa(max(1, retryAfter)))
+					http.Error(w, "请求过于频繁，请稍后再试（已触发 write-rate-limiter 插件保护）", http.StatusTooManyRequests)
+					return
+				}
+				next.ServeHTTP(w, r)
+				return
+			}
 		}
 		now := time.Now()
 		cutoff := now.Add(-p.window)

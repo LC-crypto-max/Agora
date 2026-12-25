@@ -104,14 +104,14 @@ func (r *BM25FRanker) Info() AlgorithmInfo {
 	if r.hybrid {
 		return AlgorithmInfo{
 			ID:          AlgoBM25F,
-			Name:        "BM25F 混合精排（推荐）",
-			Description: "多字段 BM25（标题 3.2x / 标签 2.4x / 正文 1.0x / 评论 0.65x）+ 精确短语加分 + 热度与时间衰减",
+			Name:        "综合推荐（默认）",
+			Description: "优先匹配标题与标签，同时兼顾帖子热度和近期活跃度，更快找到高质量讨论",
 		}
 	}
 	return AlgorithmInfo{
 		ID:          AlgoBM25Pure,
-		Name:        "纯 BM25F 文本相关性",
-		Description: "仅依据多字段词频、逆文档频率和短语匹配打分，不叠加互动热度与时效衰减（适合相关性 A/B 对比）",
+		Name:        "精准匹配",
+		Description: "严格按关键词在正文与回复中的匹配程度排序，适合精确查找特定内容或术语",
 	}
 }
 
@@ -288,8 +288,8 @@ func NewRecentRanker() *RecentRanker { return &RecentRanker{} }
 func (r *RecentRanker) Info() AlgorithmInfo {
 	return AlgorithmInfo{
 		ID:          AlgoRecent,
-		Name:        "最新活跃优先",
-		Description: "过滤命中候选后按最近活跃时间倒序排列，适合追踪最新讨论",
+		Name:        "最新发布 / 活跃",
+		Description: "把最近有新回复或刚发布的讨论排在前面，适合追踪社区最新动态",
 	}
 }
 

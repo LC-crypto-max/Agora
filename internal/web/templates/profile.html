@@ -1,28 +1,61 @@
 {{define "content"}}
 {{$d := .Data}}
 {{$p := $d.Profile}}
+{{$u := .CurrentUser}}
+{{$lv := levelInfo $p.XP}}
 
 <div class="narrow-col">
   <div class="card">
-    <div class="author-inline">
-      <span class="avatar-lg">{{initial $p.DisplayName}}</span>
-      <div>
-        <h1 class="heading-tight">{{$p.DisplayName}}</h1>
-        <div class="muted">
-          @{{$p.Username}} · <span class="role-badge {{if $p.IsAdmin}}admin{{end}}">{{$p.Role}}</span>{{if $p.IsBanned}} · <span class="role-badge banned">已停用</span>{{end}} · 加入于 {{formatTime $p.CreatedAt}}
+    <div class="card-head">
+      <div class="author-inline">
+        <span class="avatar-lg">{{initial $p.DisplayName}}</span>
+        <div>
+          <h1 class="heading-tight">
+            {{$p.DisplayName}}
+            <span class="lv-badge lv-tier-{{$lv.Tier}}">Lv.{{$lv.Level}} {{$lv.Title}}</span>
+            <span class="trust-pill">{{trustCode $p.TrustLevel}}</span>
+          </h1>
+          <div class="muted">
+            @{{$p.Username}} · <span class="role-badge {{if $p.IsAdmin}}admin{{end}}">{{$p.Role}}</span>{{if $p.IsBanned}} · <span class="role-badge banned">已停用</span>{{end}} · 加入于 {{formatTime $p.CreatedAt}}
+          </div>
         </div>
       </div>
+      {{if and $u (ne $u.ID $p.ID)}}
+        <form action="/u/{{$p.Username}}/follow" method="post" data-ajax-follow>
+          <button type="submit" class="btn {{if $p.FollowedByViewer}}btn-ghost{{else}}btn-primary{{end}} btn-sm">
+            <span data-follow-label>{{if $p.FollowedByViewer}}已关注{{else}}＋ 关注{{end}}</span>
+          </button>
+        </form>
+      {{end}}
     </div>
+
+    <div class="profile-metrics">
+      <span><strong>{{$p.XP}}</strong> 经验值</span>
+      <span>· 连续签到 <strong>{{$p.CheckInStreak}}</strong> 天</span>
+      <span>· <strong data-follower-count>{{$p.FollowerCount}}</strong> 粉丝</span>
+      <span>· <strong>{{$p.FollowingCount}}</strong> 关注</span>
+      <span>· <strong>{{$p.PostCount}}</strong> 主题</span>
+      <span>· <strong>{{$p.CommentCount}}</strong> 回复</span>
+    </div>
+
     {{if $p.Bio}}
       <p class="mt-14">{{$p.Bio}}</p>
     {{else}}
       <p class="muted mt-14">这位成员还没有填写个人简介。</p>
     {{end}}
+
+    {{if $d.Badges}}
+    <div class="badge-wall mt-14">
+      {{range $d.Badges}}
+        <span class="medal-chip medal-{{.Tier}}" title="{{.Description}}">{{.Icon}} {{.Name}}</span>
+      {{end}}
+    </div>
+    {{end}}
   </div>
 
   <div class="two-col-grid">
     <div class="card">
-      <h2>Ta 的主题（{{$p.PostCount}}）</h2>
+      <h2>Ta 的主题与文章（{{$p.PostCount}}）</h2>
       {{if not $d.Posts}}
         <p class="muted">暂无主题。</p>
       {{else}}
@@ -30,7 +63,7 @@
           {{range $d.Posts}}
             <li class="event-item">
               <a href="/posts/{{.ID}}" class="text-link">{{.Title}}</a>
-              <span class="muted small-text">{{timeAgo .CreatedAt}}</span>
+              <span class="muted small-text">▲ {{.LikeCount}} · {{timeAgo .CreatedAt}}</span>
             </li>
           {{end}}
         </ul>

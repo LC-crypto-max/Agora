@@ -13,7 +13,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/LC-crypto-max/agora/internal/cache"
+	"github.com/LC-crypto-max/agora/internal/oauth"
 	"github.com/LC-crypto-max/agora/internal/plugin"
+	"github.com/LC-crypto-max/agora/internal/realtime"
 	"github.com/LC-crypto-max/agora/internal/search"
 	"github.com/LC-crypto-max/agora/internal/store"
 	"github.com/LC-crypto-max/agora/internal/web"
@@ -38,7 +41,9 @@ func main() {
 		logger.Error("参数错误：初始化管理员须同时指定 -init-admin 和 -admin-email，且不能与 -seed 或 -migrate-only 同用")
 		os.Exit(1)
 	}
-	opts, err := releaseOptions(envMode, os.Getenv("AGORA_PUBLIC_URL"), *addr, os.Getenv("AGORA_REGISTRATION"), *seed)
+	allowNonLoopback := strings.EqualFold(strings.TrimSpace(os.Getenv("AGORA_ALLOW_NON_LOOPBACK")), "1") ||
+		strings.EqualFold(strings.TrimSpace(os.Getenv("AGORA_ALLOW_NON_LOOPBACK")), "true")
+	opts, err := releaseOptionsWithBind(envMode, os.Getenv("AGORA_PUBLIC_URL"), *addr, os.Getenv("AGORA_REGISTRATION"), *seed, allowNonLoopback)
 	if err != nil {
 		logger.Error("配置校验失败", "error", err)
 		os.Exit(1)
@@ -107,12 +112,38 @@ func main() {
 		}
 	}
 
-	auditPlugin := plugin.NewActivityAuditPlugin(60)
-	rateLimitPlugin := plugin.NewRateLimiterPlugin(60, time.Minute)
-	registry := plugin.NewRegistry(rateLimitPlugin, auditPlugin)
-	searchEngine := search.NewEngine(st)
+	bgCtx, bgCancel := context.WithCancel(context.Background())
+	defer bgCancel()
 
-	srvHandler, err := web.NewServerWithOptions(st, searchEngine, registry, auditPlugin, opts)
+	var appStore store.Store = st
+	var redisBackend cache.Backend
+	var cachedStore *store.CachedStore
+	if redisURL := strings.TrimSpace(os.Getenv("REDIS_URL")); redisURL != "" {
+		rb, rErr := cache.NewRedisFromURL(bgCtx, redisURL)
+		if rErr != nil {
+			logger.Warn("Redis 不可用，自动降级为纯 PostgreSQL 模式运行", "error", rErr)
+		} else {
+			redisBackend = rb
+			defer func() { _ = rb.Close() }()
+			cachedStore = store.NewCachedStore(st, rb, logger)
+			appStore = cachedStore
+			go cachedStore.StartViewFlusher(bgCtx, 10*time.Second)
+			logger.Info("Redis 轻量缓存加速已启用（热点缓存 + Singleflight 防击穿 + 浏览量异步批量落库 + 分布式限流）")
+		}
+	}
+
+	broker := realtime.NewBroker(logger)
+	broker.AttachPostgres(st.Pool())
+	broker.StartPostgresListener(bgCtx, *dsn)
+	opts.Broker = broker
+	opts.OAuth = oauth.FromEnv(os.Getenv)
+
+	auditPlugin := plugin.NewActivityAuditPlugin(60)
+	rateLimitPlugin := plugin.NewRedisRateLimiterPlugin(120, time.Minute, redisBackend)
+	registry := plugin.NewRegistry(rateLimitPlugin, auditPlugin)
+	searchEngine := search.NewEngine(appStore)
+
+	srvHandler, err := web.NewServerWithOptions(appStore, searchEngine, registry, auditPlugin, opts)
 	if err != nil {
 		logger.Error("初始化 Web 服务失败", "error", err)
 		os.Exit(1)
@@ -128,8 +159,6 @@ func main() {
 		IdleTimeout:       60 * time.Second,
 	}
 
-	bgCtx, bgCancel := context.WithCancel(context.Background())
-	defer bgCancel()
 	go startSessionJanitor(bgCtx, st, logger, time.Hour)
 
 	stopCh := make(chan os.Signal, 1)
@@ -151,6 +180,11 @@ func main() {
 	<-stopCh
 	logger.Info("shutting down Agora")
 	bgCancel()
+	if cachedStore != nil {
+		flushCtx, flushCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_ = cachedStore.FlushViews(flushCtx)
+		flushCancel()
+	}
 	shutCtx, shutCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer shutCancel()
 	if err := httpServer.Shutdown(shutCtx); err != nil {

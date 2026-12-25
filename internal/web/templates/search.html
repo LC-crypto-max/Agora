@@ -5,13 +5,13 @@
     <div class="card-head">
       <div>
         <h1>站内搜索</h1>
+        <p class="muted small-text search-subtitle">快速检索社区主题、专栏文章、标签与楼层回复，支持中英文混合关键词。</p>
       </div>
-      <a href="/api/v1/search?q={{$d.Query}}&algo={{$d.Algorithm}}&category={{$d.Category}}" class="btn btn-ghost btn-xs">JSON 结果</a>
     </div>
 
     <form action="/search" method="get" class="search-form">
       <div class="search-input-row">
-        <input type="search" name="q" value="{{$d.Query}}" aria-label="搜索关键词" placeholder="输入中英文关键词" {{if not $d.Query}}autofocus{{end}}>
+        <input type="search" name="q" value="{{$d.Query}}" aria-label="搜索关键词" placeholder="输入想找的话题、技术词或问题…" {{if not $d.Query}}autofocus{{end}}>
         <button type="submit" class="btn btn-primary">搜索</button>
       </div>
 
@@ -36,12 +36,8 @@
       </div>
     </form>
 
-    <details class="search-notes" {{if not $d.Query}}open{{end}}>
-      <summary>搜索原理与分词结果</summary>
-      <p class="muted">PostgreSQL 候选召回（<code>tsvector</code>{{if $d.Stats.PgTrgmEnabled}} + <code>pg_trgm</code>{{else}} + <code>ILIKE</code>{{end}}）+ Go 可插拔排序器实时对比</p>
-      {{if $d.Query}}
-        <span class="muted">分词结果：{{range $d.Tokens}}<code>{{.}}</code> {{end}}</span>
-      {{end}}
+    <details class="search-notes">
+      <summary>了解排序方式</summary>
       <div class="algo-pills">
         {{range $d.Algorithms}}
           <div class="algo-card {{if eq $d.Algorithm .ID}}active{{end}}">
@@ -50,29 +46,30 @@
           </div>
         {{end}}
       </div>
+      <p class="muted small-text mt-12">开发者如需查看底层索引与排序算法细节，或调用调试评分接口，请参阅项目文档中的《技术原理附录》。</p>
     </details>
     {{if $d.Query}}
       <div class="search-meta-bar">
-        <span>返回 <strong>{{len $d.Results}}</strong> 条结果 · 共 {{$d.Stats.TotalDocs}} 篇主题 · <strong>{{printf "%.2f" $d.ElapsedMS}} ms</strong></span>
+        <span>共找到 <strong>{{len $d.Results}}</strong> 条相关内容 · 耗时 {{printf "%.1f" $d.ElapsedMS}} ms</span>
       </div>
     {{end}}
   </div>
 
   {{if eq $d.Query ""}}
     <div class="card empty-state">
-      <h3>搜索示例</h3>
+      <h3>试试搜索这些话题</h3>
       <div class="sample-queries">
-        <a href="/search?q=BM25+PostgreSQL&algo=bm25f" class="badge badge-tag">BM25 PostgreSQL</a>
-        <a href="/search?q=索引+事务&algo=bm25f" class="badge badge-tag">索引 事务</a>
-        <a href="/search?q=插件+限流&algo=bm25f" class="badge badge-tag">插件 限流</a>
-        <a href="/search?q=pg_trgm&algo=bm25_pure" class="badge badge-tag">pg_trgm（纯相关性）</a>
-        <a href="/search?q=Agora&algo=recent" class="badge badge-tag">Agora（时间优先）</a>
+        <a href="/search?q=PostgreSQL&algo=bm25f" class="badge badge-tag">PostgreSQL</a>
+        <a href="/search?q=索引+优化&algo=bm25f" class="badge badge-tag">索引 优化</a>
+        <a href="/search?q=Go+架构&algo=bm25f" class="badge badge-tag">Go 架构</a>
+        <a href="/search?q=双链+知识图谱&algo=bm25_pure" class="badge badge-tag">双链 知识图谱</a>
+        <a href="/search?q=Agora&algo=recent" class="badge badge-tag">Agora 最新动态</a>
       </div>
     </div>
   {{else if not $d.Results}}
     <div class="card empty-state">
       <h3>没有找到与 “{{$d.Query}}” 相关的讨论</h3>
-      <p class="muted">可以尝试更短的关键词、切换全部版块，或发布一篇新主题来讨论这个话题。</p>
+      <p class="muted">可以尝试更简短的关键词、切换为全部版块，或者直接发布一篇新主题来向大家提问。</p>
     </div>
   {{else}}
     <div class="post-list">
@@ -80,40 +77,22 @@
       <article class="card search-result-card">
         <div class="post-card-top">
           <div class="post-badges">
-            <span class="rank-pill">#{{add $idx 1}}</span>
             <a href="/?category={{$res.Post.CategorySlug}}" class="badge badge-cat">{{$res.Post.CategoryName}}</a>
             {{range $res.Post.Tags}}
               <a href="/?tag={{.}}" class="badge badge-tag">#{{.}}</a>
             {{end}}
           </div>
-          <span class="score-pill">总分 {{printf "%.2f" $res.Breakdown.FinalScore}}</span>
+          <span class="muted small-text">{{timeAgo $res.Post.LastActivityAt}}</span>
         </div>
 
         <h2 class="post-title"><a href="/posts/{{$res.Post.ID}}">{{$res.Post.Title}}</a></h2>
         <p class="search-snippet">{{$res.Snippet}}</p>
 
-        <progress class="score-meter" value="{{scorePercent $res.Breakdown.FinalScore $d.MaxScore}}" max="100" title="相对最高分占比"></progress>
-
         <div class="post-card-footer">
           <span class="muted small-text">
-            {{$res.Post.AuthorDisplayName}} · {{timeAgo $res.Post.LastActivityAt}} · ▲ {{$res.Post.LikeCount}} · 💬 {{$res.Post.CommentCount}}
+            {{$res.Post.AuthorDisplayName}} · ▲ {{$res.Post.LikeCount}} 赞 · 💬 {{$res.Post.CommentCount}} 回复
           </span>
-          <details class="breakdown-details">
-            <summary>评分拆解（{{$res.Breakdown.Algorithm}}）</summary>
-            <div class="breakdown-grid">
-              <div><span>BM25 总分</span><strong>{{printf "%.2f" $res.Breakdown.BM25Score}}</strong></div>
-              <div><span>标题 (3.2x)</span><strong>{{printf "%.2f" $res.Breakdown.TitleScore}}</strong></div>
-              <div><span>标签/版块 (2.4x)</span><strong>{{printf "%.2f" $res.Breakdown.TagsScore}}</strong></div>
-              <div><span>正文 (1.0x)</span><strong>{{printf "%.2f" $res.Breakdown.BodyScore}}</strong></div>
-              <div><span>评论 (0.65x)</span><strong>{{printf "%.2f" $res.Breakdown.CommentScore}}</strong></div>
-              <div><span>精确短语加分</span><strong>{{printf "%.2f" $res.Breakdown.PhraseBoost}}</strong></div>
-              <div><span>互动热度分</span><strong>{{printf "%.2f" $res.Breakdown.EngagementBoost}}</strong></div>
-              <div><span>时效衰减分</span><strong>{{printf "%.2f" $res.Breakdown.FreshnessBoost}}</strong></div>
-            </div>
-            <div class="muted small-text matched-terms">
-              命中词元：{{if $res.Breakdown.MatchedTerms}}{{range $res.Breakdown.MatchedTerms}}<code>{{.}}</code> {{end}}{{else}}短语召回{{end}}
-            </div>
-          </details>
+          <a href="/posts/{{$res.Post.ID}}" class="text-link small-text">查看原文 →</a>
         </div>
       </article>
       {{end}}

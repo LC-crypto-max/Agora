@@ -18,10 +18,14 @@ import (
 )
 
 func releaseOptions(mode, origin, addr, registration string, seed bool) (web.Options, error) {
+	return releaseOptionsWithBind(mode, origin, addr, registration, seed, false)
+}
+
+func releaseOptionsWithBind(mode, origin, addr, registration string, seed, allowNonLoopback bool) (web.Options, error) {
 	var opts web.Options
 	host, _, err := net.SplitHostPort(addr)
 	ip, ipErr := netip.ParseAddr(host)
-	if err != nil || ipErr != nil || !ip.IsLoopback() {
+	if err != nil || ipErr != nil || (!ip.IsLoopback() && !allowNonLoopback) {
 		return opts, errors.New("AGORA_ADDR 请使用本机回环地址，例如 127.0.0.1:8080")
 	}
 	switch mode {

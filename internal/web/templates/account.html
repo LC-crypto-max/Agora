@@ -1,6 +1,7 @@
 {{define "content"}}
 {{$d := .Data}}
 {{$u := $d.User}}
+{{$lv := levelInfo $u.XP}}
 
 <div class="narrow-col">
   <div class="card">
@@ -8,7 +9,11 @@
       <div class="author-inline">
         <span class="avatar-lg">{{initial $u.DisplayName}}</span>
         <div>
-          <h1 class="heading-tight">{{$u.DisplayName}}</h1>
+          <h1 class="heading-tight">
+            {{$u.DisplayName}}
+            <span class="lv-badge lv-tier-{{$lv.Tier}}">Lv.{{$lv.Level}} {{$lv.Title}}</span>
+            <span class="trust-pill">{{trustCode $u.TrustLevel}}</span>
+          </h1>
           <div class="muted">
             @{{$u.Username}} · {{$u.Email}} ·
             <span class="role-badge {{if $u.IsAdmin}}admin{{end}}">{{$u.Role}}</span>
@@ -18,8 +23,16 @@
       <a href="/u/{{$u.Username}}" class="btn btn-ghost btn-sm">查看公开主页</a>
     </div>
     <div class="muted small-text">
-      加入于 {{formatTime $u.CreatedAt}} · 共发布 {{$u.PostCount}} 篇主题 · 发表 {{$u.CommentCount}} 条回复
+      加入于 {{formatTime $u.CreatedAt}} · 经验 {{$u.XP}} XP · 连续签到 {{$u.CheckInStreak}} 天 · 共发布 {{$u.PostCount}} 篇主题 · 发表 {{$u.CommentCount}} 条回复
     </div>
+    <progress class="score-meter mt-12" max="100" value="{{$lv.ProgressPct}}"></progress>
+    {{if $d.Badges}}
+    <div class="badge-wall mt-12">
+      {{range $d.Badges}}
+        <span class="medal-chip medal-{{.Tier}}" title="{{.Description}}">{{.Icon}} {{.Name}}</span>
+      {{end}}
+    </div>
+    {{end}}
   </div>
 
   <div class="two-col-grid">
@@ -63,7 +76,124 @@
     </div>
   </div>
 
+  <div class="card" id="oauth-bindings">
+    <div class="card-head">
+      <div>
+        <h2>第三方账号绑定（GitHub / QQ / 微信）</h2>
+        <p class="muted small-text">同一个 Agora 账号可同时绑定多个第三方登录方式，跨设备随时一键登录。</p>
+      </div>
+    </div>
+    <div class="oauth-binding-list">
+      {{range $d.OAuthBindings}}
+      <div class="oauth-binding-row">
+        <div class="oauth-binding-info">
+          <span class="oauth-mark oauth-mark-{{.Status.Name}}">{{if eq .Status.Name "github"}}GH{{else if eq .Status.Name "qq"}}QQ{{else}}微信{{end}}</span>
+          <div>
+            <strong>{{.Status.DisplayName}}</strong>
+            {{if .Linked}}
+              <div class="small-text">已绑定：<strong>{{.Linked.ProviderUsername}}</strong> <span class="muted">({{.Linked.ProviderUserID}})</span></div>
+            {{else if .Status.Configured}}
+              <div class="muted small-text">未绑定，点击右侧即可关联到当前账号</div>
+            {{else}}
+              <div class="muted small-text">未配置凭据 · 回调地址：<code>{{.Status.CallbackPath}}</code></div>
+            {{end}}
+          </div>
+        </div>
+        <div>
+          {{if .Linked}}
+            <form action="/account/oauth/{{.Status.Name}}/unbind" method="post" class="inline-form" data-confirm="确认解除 {{.Status.DisplayName}} 绑定吗？">
+              <button type="submit" class="btn btn-danger btn-xs">解除绑定</button>
+            </form>
+          {{else if .Status.Configured}}
+            <a href="/auth/oauth/{{.Status.Name}}?intent=bind" class="btn btn-primary btn-xs">立即绑定</a>
+          {{else}}
+            <span class="badge badge-lock">待配置环境变量</span>
+          {{end}}
+        </div>
+      </div>
+      {{end}}
+    </div>
+  </div>
+
+  <div class="two-col-grid" id="notifications">
+    <div class="card">
+      <div class="card-head">
+        <h2>🔔 站内通知（{{len $d.Notifications}}）</h2>
+        {{if $d.Notifications}}
+          <form action="/notifications/read-all" method="post" class="inline-form">
+            <button type="submit" class="btn btn-ghost btn-xs">全部已读</button>
+          </form>
+        {{end}}
+      </div>
+      {{if not $d.Notifications}}
+        <p class="muted">暂无通知。</p>
+      {{else}}
+        <ul class="event-list">
+          {{range $d.Notifications}}
+            <li class="event-item {{if not .IsRead}}notif-unread{{end}}">
+              <div>
+                {{if .PostID}}
+                  <a href="/posts/{{.PostID}}{{if .CommentID}}#comment-{{.CommentID}}{{end}}" class="text-link">{{.Message}}</a>
+                {{else}}
+                  <span>{{.Message}}</span>
+                {{end}}
+                <div class="muted small-text">{{timeAgo .CreatedAt}}</div>
+              </div>
+              {{if not .IsRead}}<span class="badge badge-cat">未读</span>{{end}}
+            </li>
+          {{end}}
+        </ul>
+      {{end}}
+    </div>
+
+    <div class="card">
+      <h2>⭐ 我的收藏夹（{{len $d.Bookmarks}}）</h2>
+      {{if not $d.Bookmarks}}
+        <p class="muted">还没有收藏任何主题或博客。</p>
+      {{else}}
+        <ul class="event-list">
+          {{range $d.Bookmarks}}
+            <li class="event-item">
+              <a href="/posts/{{.ID}}" class="text-link">{{.Title}}</a>
+              <span class="muted small-text">▲ {{.LikeCount}} · 💬 {{.CommentCount}}</span>
+            </li>
+          {{end}}
+        </ul>
+      {{end}}
+    </div>
+  </div>
+
   {{if $u.IsAdmin}}
+  <div class="card">
+    <h2>管理员 · 举报审核队列（{{len $d.OpenReports}}）</h2>
+    {{if not $d.OpenReports}}
+      <p class="muted">当前没有待处理的举报工单。</p>
+    {{else}}
+      <ul class="event-list">
+        {{range $d.OpenReports}}
+          <li class="event-item">
+            <div>
+              <code>{{.Reason}}</code>
+              <strong>@{{.ReporterUsername}}</strong> 举报了
+              {{if eq .TargetType "post"}}<a href="/posts/{{.TargetID}}" class="text-link">主题 #{{.TargetID}}</a>{{else}}<span>评论 #{{.TargetID}}</span>{{end}}
+              {{if .Detail}}<div class="muted small-text">{{.Detail}}</div>{{end}}
+            </div>
+            <div class="owner-actions">
+              <form action="/account/reports/{{.ID}}/resolve" method="post" class="inline-form">
+                <input type="hidden" name="status" value="resolved">
+                <button type="submit" class="btn btn-primary btn-xs">已处理</button>
+              </form>
+              <form action="/account/reports/{{.ID}}/resolve" method="post" class="inline-form">
+                <input type="hidden" name="status" value="dismissed">
+                <button type="submit" class="btn btn-ghost btn-xs">驳回</button>
+              </form>
+            </div>
+          </li>
+        {{end}}
+      </ul>
+    {{end}}
+  </div>
+
   <div class="card">
     <h2>管理员 · 成员角色与账号治理</h2>
     <div class="table-scroll">
@@ -71,7 +201,7 @@
       <thead>
         <tr>
           <th>用户</th>
-          <th>邮箱</th>
+          <th>等级 / 经验</th>
           <th>发帖 / 回复</th>
           <th>角色与状态</th>
           <th>操作</th>
@@ -79,9 +209,10 @@
       </thead>
       <tbody>
         {{range $d.AllUsers}}
+        {{$ulv := levelInfo .XP}}
         <tr>
           <td><a href="/u/{{.Username}}" class="text-link">{{.DisplayName}}</a> <span class="muted">@{{.Username}}</span></td>
-          <td class="muted">{{.Email}}</td>
+          <td><span class="lv-badge lv-tier-{{$ulv.Tier}}">Lv.{{$ulv.Level}}</span> <span class="muted small-text">{{.XP}} XP</span></td>
           <td>{{.PostCount}} / {{.CommentCount}}</td>
           <td>
             <span class="role-badge {{if eq .Role "admin"}}admin{{end}}">{{.Role}}</span>
