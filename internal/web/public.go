@@ -13,6 +13,7 @@ import (
 
 	"github.com/LC-crypto-max/agora/internal/auth"
 	"github.com/LC-crypto-max/agora/internal/model"
+	"github.com/LC-crypto-max/agora/internal/oauth"
 	"github.com/LC-crypto-max/agora/internal/realtime"
 )
 
@@ -22,6 +23,7 @@ type Options struct {
 	Demo               bool
 	Logger             *slog.Logger
 	Broker             *realtime.Broker
+	OAuth              *oauth.Registry
 }
 
 func (s *Server) logger() *slog.Logger {

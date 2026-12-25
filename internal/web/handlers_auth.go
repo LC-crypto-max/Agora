@@ -10,24 +10,28 @@ import (
 
 	"github.com/LC-crypto-max/agora/internal/auth"
 	"github.com/LC-crypto-max/agora/internal/model"
+	"github.com/LC-crypto-max/agora/internal/oauth"
 	"github.com/LC-crypto-max/agora/internal/store"
 )
 
 type loginViewData struct {
-	Login string
-	Next  string
+	Login          string
+	Next           string
+	OAuthProviders []oauth.ProviderStatus
 }
 
 type registerViewData struct {
-	Username    string
-	Email       string
-	DisplayName string
-	Next        string
+	Username       string
+	Email          string
+	DisplayName    string
+	Next           string
+	OAuthProviders []oauth.ProviderStatus
 }
 
 type accountViewData struct {
 	User           *model.User
 	Badges         []model.Badge
+	OAuthBindings  []oauthAccountBinding
 	Posts          []model.Post
 	Comments       []model.Comment
 	Bookmarks      []model.Post
@@ -52,7 +56,7 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "login.html", http.StatusOK, PageData{
 		Title: "登录 · Agora",
 		Nav:   "login",
-		Data:  loginViewData{Next: safeNextURL(r.URL.Query().Get("next"))},
+		Data:  loginViewData{Next: safeNextURL(r.URL.Query().Get("next")), OAuthProviders: s.oauth.StatusList()},
 	})
 }
 
@@ -70,7 +74,7 @@ func (s *Server) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 			Title: "登录 · Agora",
 			Nav:   "login",
 			Error: msg,
-			Data:  loginViewData{Login: login, Next: nextURL},
+			Data:  loginViewData{Login: login, Next: nextURL, OAuthProviders: s.oauth.StatusList()},
 		})
 	}
 
@@ -111,7 +115,7 @@ func (s *Server) handleRegisterPage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "register.html", http.StatusOK, PageData{
 		Title: "注册账号 · Agora",
 		Nav:   "register",
-		Data:  registerViewData{Next: safeNextURL(r.URL.Query().Get("next"))},
+		Data:  registerViewData{Next: safeNextURL(r.URL.Query().Get("next")), OAuthProviders: s.oauth.StatusList()},
 	})
 }
 
@@ -137,10 +141,11 @@ func (s *Server) handleRegisterSubmit(w http.ResponseWriter, r *http.Request) {
 			Nav:   "register",
 			Error: msg,
 			Data: registerViewData{
-				Username:    username,
-				Email:       email,
-				DisplayName: displayName,
-				Next:        nextURL,
+				Username:       username,
+				Email:          email,
+				DisplayName:    displayName,
+				Next:           nextURL,
+				OAuthProviders: s.oauth.StatusList(),
 			},
 		})
 	}
@@ -240,6 +245,7 @@ func (s *Server) handleAccountPage(w http.ResponseWriter, r *http.Request) {
 		Data: accountViewData{
 			User:           fullUser,
 			Badges:         s.safeUserBadges(r.Context(), fullUser.ID),
+			OAuthBindings:  s.buildOAuthBindings(r, fullUser.ID),
 			Posts:          posts,
 			Comments:       comments,
 			Bookmarks:      bookmarks,

@@ -324,6 +324,18 @@ type UserAchievementsStats struct {
 	PredictionCount int
 }
 
+type UserIdentity struct {
+	ID               int64     `json:"id"`
+	UserID           int64     `json:"user_id"`
+	Provider         string    `json:"provider"` // github, qq, wechat
+	ProviderUserID   string    `json:"provider_user_id"`
+	ProviderUsername string    `json:"provider_username"`
+	ProviderEmail    string    `json:"provider_email,omitempty"`
+	AvatarURL        string    `json:"avatar_url,omitempty"`
+	CreatedAt        time.Time `json:"created_at"`
+	UpdatedAt        time.Time `json:"updated_at"`
+}
+
 type Notification struct {
 	ID               int64     `json:"id"`
 	UserID           int64     `json:"user_id"`

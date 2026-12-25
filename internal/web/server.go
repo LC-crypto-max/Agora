@@ -20,6 +20,7 @@ import (
 	"github.com/LC-crypto-max/agora/internal/level"
 	"github.com/LC-crypto-max/agora/internal/markdown"
 	"github.com/LC-crypto-max/agora/internal/model"
+	"github.com/LC-crypto-max/agora/internal/oauth"
 	"github.com/LC-crypto-max/agora/internal/plugin"
 	"github.com/LC-crypto-max/agora/internal/realtime"
 	"github.com/LC-crypto-max/agora/internal/search"
@@ -41,6 +42,7 @@ type Server struct {
 	audit        *plugin.ActivityAuditPlugin
 	md           *markdown.Engine
 	broker       *realtime.Broker
+	oauth        *oauth.Registry
 	templates    map[string]*template.Template
 	assetVersion string
 	handler      http.Handler
@@ -79,6 +81,10 @@ func NewServerWithOptions(st store.Store, eng *search.Engine, reg *plugin.Regist
 	if broker == nil {
 		broker = realtime.NewBroker(opts.Logger)
 	}
+	oauthReg := opts.OAuth
+	if oauthReg == nil {
+		oauthReg = oauth.NewRegistry()
+	}
 
 	s := &Server{
 		opts:         opts,
@@ -88,6 +94,7 @@ func NewServerWithOptions(st store.Store, eng *search.Engine, reg *plugin.Regist
 		audit:        audit,
 		md:           markdown.New(),
 		broker:       broker,
+		oauth:        oauthReg,
 		templates:    tmpls,
 		assetVersion: computeAssetVersion(),
 	}
@@ -167,6 +174,9 @@ func NewServerWithOptions(st store.Store, eng *search.Engine, reg *plugin.Regist
 	// Auth & Account Management UI
 	mux.HandleFunc("GET /login", s.handleLoginPage)
 	mux.HandleFunc("POST /login", s.handleLoginSubmit)
+	mux.HandleFunc("GET /auth/oauth/{provider}", s.handleOAuthStart)
+	mux.HandleFunc("GET /auth/oauth/{provider}/callback", s.handleOAuthCallback)
+	mux.HandleFunc("POST /account/oauth/{provider}/unbind", s.requireAuth(s.handleOAuthUnbind))
 	if opts.RegistrationClosed {
 		mux.HandleFunc("/register", func(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "本站暂未开放注册", http.StatusForbidden)
