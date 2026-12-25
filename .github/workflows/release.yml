@@ -44,7 +44,7 @@ jobs:
               BIN="agora.exe"
             fi
             CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath -ldflags="-s -w" -o "${STAGE}/${BIN}" .
-            cp LICENSE README.md "${STAGE}/"
+            cp LICENSE README.md README_EN.md CHANGELOG.md "${STAGE}/"
             cp deploy/* "${STAGE}/deploy/"
             if [ "$GOOS" = "windows" ]; then
               (cd "$STAGE" && zip -qr "../agora-${GOOS}-${GOARCH}.zip" .)
@@ -53,6 +53,11 @@ jobs:
             fi
             rm -rf "$STAGE"
           done
+          DESKTOP="dist/stage-desktop"
+          mkdir -p "$DESKTOP"
+          make build-windows-desktop
+          cp bin/AgoraDesktop.exe clients/windows-desktop/README.md LICENSE "$DESKTOP/"
+          (cd "$DESKTOP" && zip -qr ../agora-desktop-windows-amd64.zip .)
           (cd dist && sha256sum agora-* > SHA256SUMS.txt)
           ls -lh dist/
 
@@ -60,6 +65,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # Include only this tag's changelog section before the generated PR list.
+          awk -v heading="[${GITHUB_REF_NAME#v}]" '
+            /^## / { if (found) exit; found = ($2 == heading); next }
+            found { print }
+          ' CHANGELOG.md > dist/notes.md
           gh release create "${GITHUB_REF_NAME}" dist/agora-* dist/SHA256SUMS.txt \
             --title "Agora ${GITHUB_REF_NAME}" \
-            --generate-notes
+            --verify-tag --notes-file dist/notes.md --generate-notes

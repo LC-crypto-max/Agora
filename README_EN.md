@@ -5,7 +5,7 @@
 **A Lightweight, Opinionated Go Community & Knowledge Forum Engine**  
 ~15 MB Single Binary · PostgreSQL + Optional 128 MB Redis · Threaded Floors · `[[Wikilinks]]` Graph · 1-Click Obsidian Export
 
-[简体中文](README.md) · [English](README_EN.md)
+[简体中文](README.md) · [English](README_EN.md) · [Download](https://github.com/LC-crypto-max/Agora/releases/latest) · [Changelog](CHANGELOG.md)
 
 [![CI](https://github.com/LC-crypto-max/Agora/actions/workflows/ci.yml/badge.svg)](https://github.com/LC-crypto-max/Agora/actions/workflows/ci.yml)
 [![Go Version](https://img.shields.io/github/go-mod/go-version/LC-crypto-max/Agora)](go.mod)
@@ -32,7 +32,7 @@ Self-hosted forum software often falls into two extremes: legacy PHP stacks with
    - `singleflight` stampede protection + O(1) epoch-versioned feed invalidation (~4.8 ms cached homepage reads);
    - write-behind view buffering in Redis Hash, flushed every 10s via a single batched `UNNEST` SQL statement;
    - atomic Lua rate limiting that fails open to local memory if Redis is unreachable.
-4. **Long-Term Knowledge Retention Without Lock-In**: Supports discussions (floor numbers, two-level nested replies, OP-only filter, quote-to-reply), Markdown blog articles (TOC, series, RSS), XP-bounty Q&A, structured pro/con debates, paragraph marginalia, bidirectional `[[wikilinks]]` rendered at `/graph`, and 1-click export to individual `.md` files or a full Obsidian Vault (`.zip` with `.obsidian/graph.json`).
+4. **Long-Term Knowledge Retention Without Lock-In**: Supports discussions (floor numbers, two-level nested replies, OP-only filter, quote-to-reply), Markdown blog articles (TOC, series, RSS), XP-bounty Q&A, structured pro/con debates, paragraph marginalia, bidirectional `[[wikilinks]]` rendered at `/graph`, and 1-click export to individual `.md` files or an Obsidian Vault (`.zip` with up to 20 posts, pinned first, then newest first, and `.obsidian/graph.json`).
 
 ---
 

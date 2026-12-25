@@ -24,7 +24,7 @@
 > 1. **界面反复做减法**：最初把搜索算法拆解和各种次要入口都堆在首页，看着很花哨但不够耐看。后面把顶栏收成单行，搜索页改成通俗的「综合推荐 / 精准匹配 / 最新发布」，把技术细节挪到单独文档里，把视觉留白还给正文阅读。
 > 2. **搜索优化但先不上 ES**：十万贴以内的社区，单起一个 ES 动辄吃掉几 GB 内存，还要处理主库同步。所以我做了两阶段方案：PostgreSQL `tsvector` + `pg_trgm` 做召回，Go 内存做中英文混合分词与多字段 BM25F 精排，零额外搜索依赖、发帖即搜，后续真有体量也能通过 `Ranker` 接口平滑切换。
 > 3. **为什么只加一层可选 Redis（做缓存 + 异步削峰填谷）**：Go 本身扛连接问题不大，真正先吃紧的是数据库热点读，以及热门帖每次访问都 `UPDATE view_count` 带来的行锁竞争。加了一层可选 128MB Redis：读请求用 `singleflight` 防击穿，浏览量先写 Redis Hash 缓冲、后台定时用单条 `UNNEST` SQL 批量落库；不配 Redis 或 Redis 异常时自动降级回 PG，不强绑、不堆 Kafka/微服务。
-> 4. **讨论与沉淀结合**：除了贴吧风格的楼中楼、只看楼主、划词引用和悬浮速览，还加了专栏长文、正反辩论台、段落边注、`[[双链]]` 知识图谱，以及**一键把单帖或全站导出成 Obsidian 仓库（`.zip`）**，内容永远不锁定在平台里。
+> 4. **讨论与沉淀结合**：除了贴吧风格的楼中楼、只看楼主、划词引用和悬浮速览，还加了专栏长文、正反辩论台、段落边注、`[[双链]]` 知识图谱，以及**单帖 Markdown 导出和 Obsidian 仓库导出（每次最多 20 篇）**，内容永远不锁定在平台里。
 >
 > 本地 30 秒可以试玩（内置 PG + 128MB Redis + 示例数据）：
 > ```bash
@@ -54,7 +54,7 @@
 > A few engineering trade-offs I'd love feedback on:
 > - **Search without ES**: PostgreSQL `tsvector` + `pg_trgm` candidate recall followed by an in-process Go multi-field BM25F ranker. For communities under ~100k posts, this avoids multi-GB JVM overhead and sync drift while keeping sub-30ms response times.
 > - **Optional Redis for peak shaving**: Go handles concurrency fine, but hot-row `UPDATE posts SET view_count = view_count + 1` hurts PostgreSQL under traffic spikes. When `REDIS_URL` is configured, a fail-open `CachedStore` decorator adds `singleflight` read-through caching, O(1) epoch-versioned feed invalidation, atomic Lua rate limiting, and write-behind view buffering flushed via batched `UNNEST` SQL every 10s.
-> - **Data sovereignty**: Threads support `[[#ID]]` wikilinks rendered on `/graph`, and any post (or the whole community via `/api/v1/export/vault.zip`) exports cleanly to an Obsidian-ready Markdown vault.
+> - **Data sovereignty**: Threads support `[[#ID]]` wikilinks rendered on `/graph`, and you can export a single post as Markdown or up to 20 posts as an Obsidian vault via `/api/v1/export/vault.zip`.
 > - **Strict security baseline**: Zero `'unsafe-inline'` CSP enforced in CI, same-origin reverse-proxy guard, and progressive enhancement over server-rendered HTML + SSE.
 >
 > Quick local try: `bash scripts/try-agora.sh` (or `docker compose up -d --build`).
@@ -77,7 +77,7 @@
 ```markdown
 1. **Agora**：一个基于 Go + PostgreSQL 的轻量开源社区与专栏引擎（MIT 协议）。
 
-   单二进制约 15MB，空载内存几十 MB，内置楼中楼讨论、Markdown 专栏、正反辩论台、段落边注与 `[[双链]]` 知识图谱，支持一键将全站导出为 Obsidian 知识库压缩包（`.zip`）。搜索采用 PG 召回 + Go 内存精排省去 ES 开销，并支持按需接入 128MB Redis 实现热点缓存与浏览量异步批量落库。
+   单二进制约 15MB，空载内存几十 MB，内置楼中楼讨论、Markdown 专栏、正反辩论台、段落边注与 `[[双链]]` 知识图谱，支持一键将最多 20 篇帖子导出为 Obsidian 知识库压缩包（`.zip`）。搜索采用 PG 召回 + Go 内存精排省去 ES 开销，并支持按需接入 128MB Redis 实现热点缓存与浏览量异步批量落库。
 
    仓库地址：https://github.com/LC-crypto-max/Agora
 ```
