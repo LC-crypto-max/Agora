@@ -66,6 +66,7 @@
           <span>· 浏览 {{$p.ViewCount}}</span>
           <span>· 回复 {{$p.CommentCount}}</span>
           <button type="button" class="text-link btn-reset small-text" data-load-revisions="{{$p.ID}}">修订历史</button>
+          <a href="/posts/{{$p.ID}}/export.md" class="text-link small-text" title="下载带 YAML Frontmatter 与双链的 Markdown 文件">导出 .md</a>
         </div>
       </div>
 

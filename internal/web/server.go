@@ -128,6 +128,8 @@ func NewServerWithOptions(st store.Store, eng *search.Engine, reg *plugin.Regist
 	mux.HandleFunc("GET /api/v1/auth/me", s.handleAPIAuthMe)
 	mux.HandleFunc("GET /api/v1/posts", s.handleAPIPosts)
 	mux.HandleFunc("GET /api/v1/posts/{id}", s.handleAPIPostDetail)
+	mux.HandleFunc("GET /api/v1/export/vault.zip", s.handleExportObsidianVault)
+	mux.HandleFunc("GET /posts/{id}/export.md", s.handleExportPostMarkdown)
 	mux.HandleFunc("GET /api/v1/search", s.handleAPISearch)
 	mux.HandleFunc("GET /api/v1/plugins", s.adminEvents(s.handleAPIPlugins))
 	mux.HandleFunc("POST /api/v1/preview", s.requireAuth(s.handleAPIPreview))
