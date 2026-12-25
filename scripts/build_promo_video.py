@@ -3,14 +3,14 @@
 
 import os
 import subprocess
-import sys
+import tempfile
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 WORK_DIR = Path(os.environ.get("AGORA_WORK_DIR", "/work"))
 MEDIA_DIR = WORK_DIR / "docs" / "media"
 PROMO_DIR = WORK_DIR / "docs" / "promo"
-TMP_DIR = Path("/tmp/agora_promo_frames")
+TMP_DIR = Path(tempfile.gettempdir()) / "agora_promo_frames"
 FONT_DIR = Path(os.environ.get("AGORA_FONT_DIR", "/fonts"))
 
 W, H = 1920, 1080
@@ -56,30 +56,40 @@ def draw_gradient_bg(top_rgb, bottom_rgb, accent_a=None, accent_b=None) -> Image
     return rgba
 
 
+def draw_badge(draw, x, y, text, size, height, padding, radius, opacity=255):
+    font = load_font(size, bold=True)
+    left, top, right, bottom = draw.textbbox((0, 0), text, font=font)
+    width = right - left + 2 * padding
+    draw.rounded_rectangle((x, y, x + width, y + height), radius=radius,
+                           fill=(36, 70, 200, opacity))
+    # Center the visible glyphs, including fonts with nonzero bearings.
+    origin = (x + padding - left, y + (height - (bottom - top)) // 2 - top)
+    draw.text(origin, text, font=font, fill=(255, 255, 255, 255))
+    return x + width
+
+
 def make_intro_slide() -> Path:
     img = draw_gradient_bg((13, 18, 32), (23, 35, 68), accent_a=(36, 70, 200), accent_b=(217, 119, 6))
     draw = ImageDraw.Draw(img)
 
     # Logo pill
-    draw.rounded_rectangle((140, 150, 360, 214), radius=32, fill=(36, 70, 200, 230))
-    f_badge = load_font(30, bold=True)
-    draw.text((180, 162), "AGORA v1.0", font=f_badge, fill=(255, 255, 255, 255))
+    draw_badge(draw, 140, 150, "AGORA v1.0", size=30, height=64, padding=32, radius=32, opacity=230)
 
     # Main headline
     f_hero = load_font(86, bold=True)
     f_sub = load_font(42, bold=False)
     f_chip = load_font(28, bold=True)
 
-    draw.text((140, 275), "15 MB 单二进制 Go 开源知识社区", font=f_hero, fill=(248, 250, 252, 255))
-    draw.text((140, 405), "贴吧楼中楼 × 专栏博客 × 双链知识图谱 × 正反辩论台", font=f_sub, fill=(191, 219, 254, 255))
-    draw.text((140, 480), "一台轻量 Linux 服务器 + Docker，轻松支撑上万并发", font=load_font(34), fill=(203, 213, 225, 235))
+    draw.text((140, 275), "用 Go 和 PostgreSQL 搭建自己的论坛", font=f_hero, fill=(248, 250, 252, 255))
+    draw.text((140, 405), "楼中楼讨论 · Markdown 专栏 · 双链知识图谱 · 正反辩论", font=f_sub, fill=(191, 219, 254, 255))
+    draw.text((140, 480), "下载服务端程序，或使用 Docker Compose 启动", font=load_font(34), fill=(203, 213, 225, 235))
 
     # Feature chips
     chips = [
-        "Go + PostgreSQL + 128MB Redis",
-        "4.8ms 热点响应",
-        "Obsidian 双链一键导出",
-        "零内联严格 CSP",
+        "中英文全文搜索",
+        "可选 Redis 缓存",
+        "Obsidian 导出",
+        "段落批注",
         "GitHub / QQ / 微信登录",
     ]
     x, y = 140, 610
@@ -155,10 +165,9 @@ def make_feature_slide(idx: int, shot_name: str, badge: str, title: str, subtitl
     panel_fill = (15, 23, 42, 228) if not dark_bg else (30, 41, 59, 235)
     od.rounded_rectangle((120, bar_y, W - 120, bar_y + 126), radius=22, fill=panel_fill, outline=(255, 255, 255, 45), width=2)
     # Badge pill inside banner
-    od.rounded_rectangle((152, bar_y + 22, 268, bar_y + 62), radius=14, fill=(36, 70, 200, 255))
-    od.text((170, bar_y + 26), badge, font=load_font(24, bold=True), fill=(255, 255, 255, 255))
-    od.text((292, bar_y + 18), title, font=load_font(36, bold=True), fill=(255, 255, 255, 255))
-    od.text((292, bar_y + 72), subtitle, font=load_font(24), fill=(203, 213, 225, 245))
+    title_x = draw_badge(od, 152, bar_y + 22, badge, size=24, height=40, padding=16, radius=14) + 24
+    od.text((title_x, bar_y + 18), title, font=load_font(36, bold=True), fill=(255, 255, 255, 255))
+    od.text((title_x, bar_y + 72), subtitle, font=load_font(24), fill=(203, 213, 225, 245))
     canvas = Image.alpha_composite(canvas, overlay)
 
     out = TMP_DIR / f"slide_{idx:02d}.png"
@@ -181,8 +190,8 @@ def make_outro_slide() -> Path:
     draw.text((210, 585), "# Windows: .\\scripts\\try-agora.ps1   |   Docker: docker compose up -d --build", font=load_font(26), fill=(125, 211, 252, 235))
 
     # CTA Pill
-    draw.rounded_rectangle((160, 755, 860, 845), radius=45, fill=(36, 70, 200, 255))
-    draw.text((210, 778), "Star on GitHub · LC-crypto-max/Agora", font=load_font(34, bold=True), fill=(255, 255, 255, 255))
+    draw_badge(draw, 160, 755, "Star on GitHub · LC-crypto-max/Agora",
+               size=34, height=90, padding=45, radius=45)
     draw.text((160, 920), "Agora · 轻量、快、能沉淀知识图谱的开源社区引擎 · MIT License", font=load_font(26), fill=(148, 163, 184, 230))
 
     out = TMP_DIR / "slide_07_outro.png"
@@ -201,9 +210,9 @@ def main():
 
     slides = [
         (make_intro_slide(), 4.2),
-        (make_feature_slide(1, "01-home-light.png", "01 极速", "编辑风 Bento 看板 · Redis 4.8ms 热点命中", "128MB 轻量缓存 + Singleflight 防击穿 + 浏览量异步批量落库，单机轻松扛上万并发", False), 4.8),
+        (make_feature_slide(1, "01-home-light.png", "01 首页", "按版块和标签浏览帖子", "查看最近回复，或筛选还没有人回答的问题", False), 4.8),
         (make_feature_slide(2, "02-peek-drawer.png", "02 交互", "右侧悬浮速览窗 · 零刷新高频互动", "免跳转预览正文与热评 · 实时广场聊天与弹幕 · 顶部通知铃铛与快捷键导航", False), 4.5),
-        (make_feature_slide(3, "03-knowledge-graph.png", "03 图谱", "[[双链]] 社区知识图谱 · 一键导出 Obsidian Vault", "拒绝好内容沉底 · 自动汇总反向引用 · 随时打包成 .zip 带走完整双链知识库", False), 5.0),
+        (make_feature_slide(3, "03-knowledge-graph.png", "03 图谱", "在知识图谱中查看帖子之间的引用", "单帖可导出为 Markdown，Obsidian 压缩包最多包含 20 篇帖子", False), 5.0),
         (make_feature_slide(4, "04-debate-arena.png", "04 辩论", "Kialo 风格正反辩论台 × 贴吧楼中楼 × 段落边注", "正反势能天平 · 只看楼主 · 划词引用 · 经验悬赏问答 · 单帖 Markdown 导出", False), 5.0),
         (make_feature_slide(5, "05-search-clean.png", "05 搜索", "零 ES 依赖的中英文混合站内搜索", "PostgreSQL 全文召回 + Go 多字段精排 · 综合推荐 / 精准匹配 / 最新活跃", False), 4.0),
         (make_feature_slide(6, "06-dark-mode-more.png", "06 多端", "深浅主题 · GitHub / QQ / 微信登录 · 多端入口", "Linux Docker + 移动端 PWA / Capacitor + 7MB Windows 原生 WebView2 桌面端", True), 4.5),
@@ -261,9 +270,9 @@ def main():
     gif_concat = TMP_DIR / "gif_list.txt"
     with gif_concat.open("w") as f:
         for p in gif_slides:
-            f.write(f"file '{p}'\n")
+            f.write(f"file '{p.name}'\n")
             f.write("duration 1.8\n")
-        f.write(f"file '{gif_slides[-1]}'\n")
+        f.write(f"file '{gif_slides[-1].name}'\n")
 
     palette = TMP_DIR / "palette.png"
     preview_gif = MEDIA_DIR / "agora-preview.gif"
