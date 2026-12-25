@@ -35,6 +35,27 @@
           <a href="/graph" class="{{if eq .Nav "graph"}}active{{end}}">知识图谱</a>
           <a href="/?type=debate&sort=hot">辩论台</a>
           <a href="/?type=article">专栏博客</a>
+          <details class="nav-more">
+            <summary class="nav-more-trigger {{if or (eq .Nav "predictions") (eq .Nav "capsules") (eq .Nav "search")}}active{{end}}">更多 ▾</summary>
+            <div class="nav-more-menu glass-panel">
+              <a href="/predictions" class="nav-more-item {{if eq .Nav "predictions"}}active{{end}}">
+                <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg>
+                <span><strong>经验预测市场</strong><small>用社区 XP 押注技术趋势与热点议题</small></span>
+              </a>
+              <a href="/capsules" class="nav-more-item {{if eq .Nav "capsules"}}active{{end}}">
+                <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                <span><strong>时光胶囊馆</strong><small>封存给未来的技术 Flag，到期自动揭晓</small></span>
+              </a>
+              <a href="/search" class="nav-more-item {{if eq .Nav "search"}}active{{end}}">
+                <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                <span><strong>高级站内搜索</strong><small>按版块、综合推荐或精准匹配检索</small></span>
+              </a>
+              <a href="/feed.xml" class="nav-more-item">
+                <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/></svg>
+                <span><strong>RSS 订阅源</strong><small>通过阅读器持续订阅社区更新</small></span>
+              </a>
+            </div>
+          </details>
           {{if .CanViewEvents}}<a href="/playground" class="{{if eq .Nav "playground"}}active{{end}}">插件</a>{{end}}
         </nav>
       </div>
