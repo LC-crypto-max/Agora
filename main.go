@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/LC-crypto-max/agora/internal/cache"
 	"github.com/LC-crypto-max/agora/internal/oauth"
 	"github.com/LC-crypto-max/agora/internal/plugin"
 	"github.com/LC-crypto-max/agora/internal/realtime"
@@ -114,6 +115,23 @@ func main() {
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 	defer bgCancel()
 
+	var appStore store.Store = st
+	var redisBackend cache.Backend
+	var cachedStore *store.CachedStore
+	if redisURL := strings.TrimSpace(os.Getenv("REDIS_URL")); redisURL != "" {
+		rb, rErr := cache.NewRedisFromURL(bgCtx, redisURL)
+		if rErr != nil {
+			logger.Warn("Redis 不可用，自动降级为纯 PostgreSQL 模式运行", "error", rErr)
+		} else {
+			redisBackend = rb
+			defer func() { _ = rb.Close() }()
+			cachedStore = store.NewCachedStore(st, rb, logger)
+			appStore = cachedStore
+			go cachedStore.StartViewFlusher(bgCtx, 10*time.Second)
+			logger.Info("Redis 轻量缓存加速已启用（热点缓存 + Singleflight 防击穿 + 浏览量异步批量落库 + 分布式限流）")
+		}
+	}
+
 	broker := realtime.NewBroker(logger)
 	broker.AttachPostgres(st.Pool())
 	broker.StartPostgresListener(bgCtx, *dsn)
@@ -121,11 +139,11 @@ func main() {
 	opts.OAuth = oauth.FromEnv(os.Getenv)
 
 	auditPlugin := plugin.NewActivityAuditPlugin(60)
-	rateLimitPlugin := plugin.NewRateLimiterPlugin(120, time.Minute)
+	rateLimitPlugin := plugin.NewRedisRateLimiterPlugin(120, time.Minute, redisBackend)
 	registry := plugin.NewRegistry(rateLimitPlugin, auditPlugin)
-	searchEngine := search.NewEngine(st)
+	searchEngine := search.NewEngine(appStore)
 
-	srvHandler, err := web.NewServerWithOptions(st, searchEngine, registry, auditPlugin, opts)
+	srvHandler, err := web.NewServerWithOptions(appStore, searchEngine, registry, auditPlugin, opts)
 	if err != nil {
 		logger.Error("初始化 Web 服务失败", "error", err)
 		os.Exit(1)
@@ -162,6 +180,11 @@ func main() {
 	<-stopCh
 	logger.Info("shutting down Agora")
 	bgCancel()
+	if cachedStore != nil {
+		flushCtx, flushCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_ = cachedStore.FlushViews(flushCtx)
+		flushCancel()
+	}
 	shutCtx, shutCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer shutCancel()
 	if err := httpServer.Shutdown(shutCtx); err != nil {

@@ -98,13 +98,19 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stats, _ := s.store.Stats(r.Context())
-	s.writeJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"status":          "ok",
 		"database":        "postgresql",
 		"pg_trgm_enabled": stats.PgTrgmEnabled,
 		"posts":           stats.PostCount,
 		"users":           stats.UserCount,
-	})
+	}
+	if cp, ok := s.store.(store.CacheStatsProvider); ok {
+		resp["cache"] = cp.CacheStats()
+	} else {
+		resp["cache"] = map[string]any{"enabled": false, "backend": "none"}
+	}
+	s.writeJSON(w, http.StatusOK, resp)
 }
 
 func postFilter(q url.Values) model.PostFilter {

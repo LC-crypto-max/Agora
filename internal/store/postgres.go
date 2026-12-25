@@ -544,6 +544,31 @@ func (s *PostgresStore) SetPostLocked(ctx context.Context, postID int64, locked 
 	return nil
 }
 
+// BatchAddPostViews atomically flushes buffered view count deltas in a single SQL statement.
+func (s *PostgresStore) BatchAddPostViews(ctx context.Context, deltas map[int64]int64) error {
+	if len(deltas) == 0 {
+		return nil
+	}
+	ids := make([]int64, 0, len(deltas))
+	incs := make([]int64, 0, len(deltas))
+	for id, inc := range deltas {
+		if id > 0 && inc > 0 {
+			ids = append(ids, id)
+			incs = append(incs, inc)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	_, err := s.pool.Exec(ctx, `
+		UPDATE posts p
+		SET view_count = p.view_count + v.inc
+		FROM UNNEST($1::bigint[], $2::bigint[]) AS v(id, inc)
+		WHERE p.id = v.id
+	`, ids, incs)
+	return err
+}
+
 func (s *PostgresStore) DeletePost(ctx context.Context, postID int64) error {
 	ct, err := s.pool.Exec(ctx, `DELETE FROM posts WHERE id = $1`, postID)
 	if err != nil {

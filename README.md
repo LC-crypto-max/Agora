@@ -47,7 +47,7 @@
 
 ## Docker 一键部署（推荐）
 
-项目根目录已提供多阶段精简 [Dockerfile](Dockerfile) 与 [docker-compose.yml](docker-compose.yml)（内置 PostgreSQL 与健康检查）：
+项目根目录已提供多阶段精简 [Dockerfile](Dockerfile) 与 [docker-compose.yml](docker-compose.yml)（内置 PostgreSQL + 轻量 128MB `redis:7-alpine` 缓存加速与健康检查）：
 
 ```bash
 # 1. 复制并按需编辑环境变量（数据库密码、公网域名及可选的 GitHub/QQ/微信 OAuth2 凭据）
@@ -94,6 +94,7 @@ go run . -seed
 如果你希望深入了解 Agora 的底层工程细节，请直接阅读 **[技术原理附录（docs/TECHNICAL_APPENDIX.md）](docs/TECHNICAL_APPENDIX.md)**，其中涵盖：
 
 - **站内搜索架构**：PostgreSQL `tsvector` GIN + `pg_trgm` 召回、中英文 Bigram 分词、多字段 BM25F 权重与 `/api/v1/search` 评分拆解接口；
+- **轻量 Redis 高并发加速**：可选 `REDIS_URL` 开启热点缓存 + `singleflight` 防击穿、浏览量批量异步落库与分布式原子限流（Redis 不可用时自动无感降级）；
 - **推荐与热度算法**：Hacker News Gravity 时间衰减、Wilson Score 置信分与个性化推荐加权；
 - **实时架构**：PostgreSQL `LISTEN/NOTIFY` + Go SSE 广播 Hub 与零内联样式弹幕；
 - **安全基线与扩展点**：零 `'unsafe-inline'` 严格 CSP、单机同域反代校验、OAuth2 防 CSRF 状态机制，以及 `Store` / `Ranker` / `Plugin` / `OAuth Provider` 扩展开发接口。
@@ -125,6 +126,7 @@ Agora/
 ├── deploy/                        # Caddy、systemd、docker.env.example、备份脚本与 DEPLOY.md
 ├── internal/
 │   ├── auth/                      # bcrypt、防枚举校验、Session 与 Flash Cookie
+│   ├── cache/                     # 轻量可选 Redis 客户端、Lua 原子限流与浏览量缓冲原语
 │   ├── level/                     # 12 级经验成长、签到连签与信任等级体系
 │   ├── markdown/                  # 安全 GFM Markdown、双链 [[wikilinks]] 与 TOC 生成
 │   ├── model/                     # 领域模型、治理日志与评分拆解结构
