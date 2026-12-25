@@ -2,20 +2,26 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html/template"
 	"io/fs"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/LC-crypto-max/agora/internal/auth"
+	"github.com/LC-crypto-max/agora/internal/level"
+	"github.com/LC-crypto-max/agora/internal/markdown"
 	"github.com/LC-crypto-max/agora/internal/model"
 	"github.com/LC-crypto-max/agora/internal/plugin"
+	"github.com/LC-crypto-max/agora/internal/realtime"
 	"github.com/LC-crypto-max/agora/internal/search"
 	"github.com/LC-crypto-max/agora/internal/store"
 )
@@ -28,22 +34,29 @@ type contextKey string
 const currentUserKey contextKey = "currentUser"
 
 type Server struct {
-	opts      Options
-	store     store.Store
-	search    *search.Engine
-	plugins   *plugin.Registry
-	audit     *plugin.ActivityAuditPlugin
-	templates map[string]*template.Template
-	handler   http.Handler
+	opts         Options
+	store        store.Store
+	search       *search.Engine
+	plugins      *plugin.Registry
+	audit        *plugin.ActivityAuditPlugin
+	md           *markdown.Engine
+	broker       *realtime.Broker
+	templates    map[string]*template.Template
+	assetVersion string
+	handler      http.Handler
 }
 
 type PageData struct {
 	Demo, RegistrationClosed, CanViewEvents bool
+	AssetVersion                            string
 	NewPostCategory                         string
 	Title                                   string
+	MetaDescription                         string
+	MetaImage                               string
 	Nav                                     string
 	Query                                   string
 	CurrentUser                             *model.User
+	UnreadNotifications                     int
 	Flash                                   string
 	FlashType                               string // "ok" or "err"
 	Error                                   string
@@ -62,14 +75,21 @@ func NewServerWithOptions(st store.Store, eng *search.Engine, reg *plugin.Regist
 	if err != nil {
 		return nil, fmt.Errorf("parse templates: %w", err)
 	}
+	broker := opts.Broker
+	if broker == nil {
+		broker = realtime.NewBroker(opts.Logger)
+	}
 
 	s := &Server{
-		opts:      opts,
-		store:     st,
-		search:    eng,
-		plugins:   reg,
-		audit:     audit,
-		templates: tmpls,
+		opts:         opts,
+		store:        st,
+		search:       eng,
+		plugins:      reg,
+		audit:        audit,
+		md:           markdown.New(),
+		broker:       broker,
+		templates:    tmpls,
+		assetVersion: computeAssetVersion(),
 	}
 
 	mux := http.NewServeMux()
@@ -79,13 +99,38 @@ func NewServerWithOptions(st store.Store, eng *search.Engine, reg *plugin.Regist
 	}
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(staticSub))))
 
-	// Health & JSON APIs
+	// Health, PWA, Feeds, Realtime SSE & JSON APIs (Web + Mobile + Windows Desktop)
 	mux.HandleFunc("GET /healthz", s.handleHealthz)
+	mux.HandleFunc("GET /manifest.webmanifest", s.handleWebManifest)
+	mux.HandleFunc("GET /sw.js", s.handleServiceWorker)
+	mux.HandleFunc("GET /feed.xml", s.handleRSSFeed)
+	mux.HandleFunc("GET /events/stream", s.handleEventStream)
+	mux.HandleFunc("GET /graph", s.handleGraphPage)
+	mux.HandleFunc("GET /api/v1/graph", s.handleAPIGraph)
+	mux.HandleFunc("GET /api/v1/lounge", s.handleAPILoungeList)
+	mux.HandleFunc("POST /api/v1/lounge", s.requireAuth(s.handleAPILoungePost))
+	mux.HandleFunc("GET /api/v1/users/{username}/card", s.handleAPIUserCard)
+	mux.HandleFunc("GET /predictions", s.handlePredictionsPage)
+	mux.HandleFunc("POST /predictions", s.requireAuth(s.handleCreatePrediction))
+	mux.HandleFunc("POST /predictions/{id}/bet", s.requireAuth(s.handlePlacePredictionBet))
+	mux.HandleFunc("POST /predictions/{id}/resolve", s.requireAuth(s.handleResolvePrediction))
+	mux.HandleFunc("GET /capsules", s.handleCapsulesPage)
+	mux.HandleFunc("POST /capsules", s.requireAuth(s.handleCreateCapsule))
+	mux.HandleFunc("POST /capsules/{id}/witness", s.requireAuth(s.handleWitnessCapsule))
+	mux.HandleFunc("POST /api/v1/auth/login", s.handleAPIAuthLogin)
+	mux.HandleFunc("GET /api/v1/auth/me", s.handleAPIAuthMe)
 	mux.HandleFunc("GET /api/v1/posts", s.handleAPIPosts)
+	mux.HandleFunc("GET /api/v1/posts/{id}", s.handleAPIPostDetail)
 	mux.HandleFunc("GET /api/v1/search", s.handleAPISearch)
 	mux.HandleFunc("GET /api/v1/plugins", s.adminEvents(s.handleAPIPlugins))
+	mux.HandleFunc("POST /api/v1/preview", s.requireAuth(s.handleAPIPreview))
+	mux.HandleFunc("GET /api/v1/notifications", s.requireAuth(s.handleAPINotifications))
+	mux.HandleFunc("GET /api/v1/users/suggest", s.requireAuth(s.handleAPIUserSuggest))
+	mux.HandleFunc("GET /posts/{id}/annotations", s.handleListAnnotations)
+	mux.HandleFunc("POST /posts/{id}/annotations", s.requireAuth(s.handleCreateAnnotation))
+	mux.HandleFunc("POST /annotations/{id}/delete", s.requireAuth(s.handleDeleteAnnotation))
 
-	// Forum UI
+	// Forum & Blog UI
 	mux.HandleFunc("GET /{$}", s.handleHome)
 	mux.HandleFunc("GET /posts/new", s.requireAuth(s.handleNewPostPage))
 	mux.HandleFunc("POST /posts", s.requireAuth(s.handleCreatePost))
@@ -95,9 +140,25 @@ func NewServerWithOptions(st store.Store, eng *search.Engine, reg *plugin.Regist
 	mux.HandleFunc("POST /posts/{id}/delete", s.requireAuth(s.handleDeletePost))
 	mux.HandleFunc("POST /posts/{id}/pin", s.requireAuth(s.handleTogglePin))
 	mux.HandleFunc("POST /posts/{id}/lock", s.requireAuth(s.handleToggleLock))
+	mux.HandleFunc("POST /posts/{id}/feature", s.requireAuth(s.handleToggleFeature))
 	mux.HandleFunc("POST /posts/{id}/like", s.requireAuth(s.handleToggleLike))
+	mux.HandleFunc("POST /posts/{id}/bookmark", s.requireAuth(s.handleToggleBookmark))
+	mux.HandleFunc("POST /posts/{id}/react", s.requireAuth(s.handleTogglePostReaction))
+	mux.HandleFunc("POST /posts/{id}/accept/{commentId}", s.requireAuth(s.handleAcceptComment))
+	mux.HandleFunc("GET /posts/{id}/revisions", s.handlePostRevisions)
 	mux.HandleFunc("POST /posts/{id}/comments", s.requireAuth(s.handleCreateComment))
 	mux.HandleFunc("POST /comments/{id}/delete", s.requireAuth(s.handleDeleteComment))
+	mux.HandleFunc("POST /comments/{id}/like", s.requireAuth(s.handleToggleCommentLike))
+	mux.HandleFunc("POST /comments/{id}/react", s.requireAuth(s.handleToggleCommentReaction))
+	mux.HandleFunc("POST /polls/{id}/vote", s.requireAuth(s.handleVotePoll))
+
+	// Tieba Gamification, Notifications, Social & Reports
+	mux.HandleFunc("POST /checkin", s.requireAuth(s.handleDailyCheckIn))
+	mux.HandleFunc("POST /u/{username}/follow", s.requireAuth(s.handleToggleFollow))
+	mux.HandleFunc("POST /notifications/{id}/read", s.requireAuth(s.handleMarkNotificationRead))
+	mux.HandleFunc("POST /notifications/read-all", s.requireAuth(s.handleMarkAllNotificationsRead))
+	mux.HandleFunc("POST /reports", s.requireAuth(s.handleCreateReport))
+	mux.HandleFunc("POST /account/reports/{id}/resolve", s.requireAuth(s.handleResolveReport))
 
 	// Search & Playground UI
 	mux.HandleFunc("GET /search", s.handleSearchPage)
@@ -164,12 +225,43 @@ func parseTemplates() (map[string]*template.Template, error) {
 			}
 		},
 		"excerpt": func(s string, maxRunes int) string {
-			s = strings.Join(strings.Fields(s), " ")
-			runes := []rune(s)
-			if len(runes) <= maxRunes {
-				return s
+			return markdown.Excerpt(s, maxRunes)
+		},
+		"readMinutes": func(s string) int {
+			return markdown.EstimateReadMinutes(s)
+		},
+		"levelInfo": func(xp int) level.Info {
+			return level.FromXP(xp)
+		},
+		"trustCode": func(tl int) string {
+			if tl < 0 {
+				tl = 0
 			}
-			return string(runes[:maxRunes]) + "…"
+			if tl > 3 {
+				tl = 3
+			}
+			return fmt.Sprintf("TL%d", tl)
+		},
+		"postTypeLabel": func(pt string) string {
+			switch pt {
+			case model.PostTypeArticle:
+				return "专栏文章"
+			case model.PostTypeQuestion:
+				return "技术问答"
+			case model.PostTypeDebate:
+				return "正反辩论"
+			default:
+				return "讨论"
+			}
+		},
+		"checkedInToday": func(u *model.User) bool {
+			if u == nil || u.LastCheckInDate == nil {
+				return false
+			}
+			now := time.Now().UTC()
+			today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+			ld := time.Date(u.LastCheckInDate.Year(), u.LastCheckInDate.Month(), u.LastCheckInDate.Day(), 0, 0, 0, 0, time.UTC)
+			return ld.Equal(today)
 		},
 		"join":       strings.Join,
 		"avatarTone": func(id int64) int64 { return id % 3 },
@@ -199,6 +291,9 @@ func parseTemplates() (map[string]*template.Template, error) {
 			}
 			return pct
 		},
+		"eqInt64Ptr": func(ptr *int64, val int64) bool {
+			return ptr != nil && *ptr == val
+		},
 	}
 
 	pages := []string{
@@ -206,6 +301,9 @@ func parseTemplates() (map[string]*template.Template, error) {
 		"missing_category.html",
 		"post_detail.html",
 		"post_form.html",
+		"graph.html",
+		"predictions.html",
+		"capsules.html",
 		"search.html",
 		"login.html",
 		"register.html",
@@ -227,9 +325,14 @@ func parseTemplates() (map[string]*template.Template, error) {
 
 func (s *Server) sessionMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cookie, err := r.Cookie(auth.SessionCookieName)
-		if err == nil && cookie.Value != "" {
-			user, err := s.store.GetUserBySessionHash(r.Context(), auth.HashToken(cookie.Value))
+		var rawToken string
+		if cookie, err := r.Cookie(auth.SessionCookieName); err == nil && cookie.Value != "" {
+			rawToken = cookie.Value
+		} else if authHdr := strings.TrimSpace(r.Header.Get("Authorization")); strings.HasPrefix(strings.ToLower(authHdr), "bearer ") {
+			rawToken = strings.TrimSpace(authHdr[7:])
+		}
+		if rawToken != "" && s.store != nil {
+			user, err := s.store.GetUserBySessionHash(r.Context(), auth.HashToken(rawToken))
 			if err == nil && user != nil {
 				ctx := context.WithValue(r.Context(), currentUserKey, user)
 				r = r.WithContext(ctx)
@@ -262,6 +365,10 @@ func (s *Server) currentUser(r *http.Request) *model.User {
 func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if s.currentUser(r) == nil {
+			if wantsJSON(r) {
+				s.writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "请先登录"})
+				return
+			}
 			nextURL := r.URL.RequestURI()
 			http.Redirect(w, r, "/login?next="+url.QueryEscape(nextURL), http.StatusSeeOther)
 			return
@@ -277,9 +384,15 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, page string, sta
 		return
 	}
 	data.CurrentUser = s.currentUser(r)
+	data.AssetVersion = s.assetVersion
 	data.Demo = s.opts.Demo
 	data.RegistrationClosed = s.opts.RegistrationClosed
 	data.CanViewEvents = s.canViewEvents(data.CurrentUser)
+	if data.CurrentUser != nil && data.CurrentUser.ID > 0 && s.store != nil {
+		if cnt, err := s.safeUnreadCount(r.Context(), data.CurrentUser.ID); err == nil {
+			data.UnreadNotifications = cnt
+		}
+	}
 	if data.Flash == "" {
 		if kind, msg := auth.PopFlashCookie(w, r, s.isSecure(r)); msg != "" {
 			data.Flash = msg
@@ -292,6 +405,28 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, page string, sta
 	if err := tmpl.ExecuteTemplate(w, "layout.html", data); err != nil {
 		s.logger().Error("template render error", "page", page, "error", err)
 	}
+}
+
+func (s *Server) safeUnreadCount(ctx context.Context, userID int64) (cnt int, err error) {
+	defer func() {
+		if recover() != nil {
+			cnt, err = 0, nil
+		}
+	}()
+	return s.store.CountUnreadNotifications(ctx, userID)
+}
+
+func (s *Server) safeTopUsers(ctx context.Context, limit int) (users []model.User) {
+	defer func() {
+		if recover() != nil {
+			users = nil
+		}
+	}()
+	u, err := s.store.ListTopUsersByXP(ctx, limit)
+	if err != nil {
+		return nil
+	}
+	return u
 }
 
 func (s *Server) recordModeration(ctx context.Context, actorID int64, action, targetType string, targetID int64, detail string) {
@@ -334,4 +469,28 @@ func safeNextURL(next string) string {
 		return "/"
 	}
 	return next
+}
+
+func computeAssetVersion() string {
+	entries, err := assetsFS.ReadDir("static")
+	if err != nil {
+		return "dev"
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if !e.IsDir() {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+	h := sha256.New()
+	for _, name := range names {
+		data, err := assetsFS.ReadFile("static/" + name)
+		if err != nil {
+			continue
+		}
+		_, _ = h.Write([]byte(name))
+		_, _ = h.Write(data)
+	}
+	return hex.EncodeToString(h.Sum(nil))[:10]
 }

@@ -1,0 +1,9 @@
+.git
+.github
+.env
+db-credentials.txt
+clients/
+*.exe
+*.out
+*.log
+pgdata/

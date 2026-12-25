@@ -12,3 +12,6 @@ db-credentials.txt
 .idea/
 .vscode/
 tmp/
+clients/mobile-capacitor/node_modules/
+clients/mobile-capacitor/android/
+clients/mobile-capacitor/ios/

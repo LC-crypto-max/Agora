@@ -1,0 +1,45 @@
+{{define "content"}}
+{{$d := .Data}}
+<div class="graph-page">
+  <div class="card graph-toolbar-card">
+    <div class="graph-header">
+      <div>
+        <h1 class="heading-tight">🧠 Agora 社区知识图谱</h1>
+        <p class="muted small-text">用 <code>[[#帖子ID]]</code> 或 <code>[[标题关键词]]</code> 建立双向知识连接，拖动节点探索社区思想星系，双击任意节点直达主题。</p>
+      </div>
+      <div class="action-group">
+        <input id="graph-search" type="search" class="graph-search-input" placeholder="筛选节点关键词…" aria-label="筛选图谱节点">
+        <button type="button" class="btn btn-ghost btn-sm" id="graph-reset-btn">重置视图</button>
+        <a href="/posts/new?type=article" class="btn btn-primary btn-sm">＋ 写双链专栏</a>
+      </div>
+    </div>
+
+    <div class="graph-filters">
+      <div class="mode-pills" id="graph-kind-filters">
+        <button type="button" class="mode-pill active" data-graph-kind="all">全部节点</button>
+        <button type="button" class="mode-pill" data-graph-kind="article">📖 专栏文章</button>
+        <button type="button" class="mode-pill" data-graph-kind="debate">⚖️ 正反辩论</button>
+        <button type="button" class="mode-pill" data-graph-kind="question">❓ 技术问答</button>
+        <button type="button" class="mode-pill" data-graph-kind="discussion">💬 社区讨论</button>
+        <button type="button" class="mode-pill" data-graph-kind="tag"># 标签星云</button>
+      </div>
+      <div class="graph-legend small-text muted">
+        <span><i class="dot dot-wikilink"></i> 双向链接 [[...]]</span>
+        <span><i class="dot dot-series"></i> 专栏连载</span>
+        <span><i class="dot dot-tag"></i> 标签关联</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="card graph-canvas-card">
+    <canvas id="knowledge-graph-canvas" class="graph-canvas" width="1080" height="620"></canvas>
+    <div id="graph-inspector" class="graph-inspector hidden">
+      <div class="inspector-kind" id="inspector-kind"></div>
+      <h3 id="inspector-title"></h3>
+      <p class="muted small-text" id="inspector-meta"></p>
+      <a id="inspector-link" href="/" class="btn btn-primary btn-xs">打开主题 →</a>
+    </div>
+  </div>
+</div>
+<script defer src="/static/graph.js?v={{.AssetVersion}}"></script>
+{{end}}

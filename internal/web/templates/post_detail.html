@@ -2,119 +2,526 @@
 {{$d := .Data}}
 {{$p := $d.Post}}
 {{$u := .CurrentUser}}
+{{$alv := levelInfo $p.AuthorXP}}
 
-<div class="narrow-col">
-  <div class="breadcrumb">
-    <a href="/">← 返回论坛</a>
-    <span>/</span>
-    <a href="/?category={{$p.CategorySlug}}">{{$p.CategoryName}}</a>
-  </div>
-
-  <article class="card detail-card">
-    <div class="post-badges">
-      {{if $p.IsPinned}}<span class="badge badge-pin">置顶</span>{{end}}
-      {{if $p.IsLocked}}<span class="badge badge-lock">已锁定</span>{{end}}
-      <a href="/?category={{$p.CategorySlug}}" class="badge badge-cat">{{$p.CategoryName}}</a>
-      {{range $p.Tags}}
-        <a href="/?tag={{.}}" class="badge badge-tag">#{{.}}</a>
+<div class="detail-shell" data-post-detail data-post-id="{{$p.ID}}" data-total-floors="{{$d.TotalFloors}}">
+  <div class="detail-main">
+    <div class="breadcrumb">
+      <a href="/">← 返回社区</a>
+      <span>/</span>
+      <a href="/?category={{$p.CategorySlug}}">{{$p.CategoryName}}</a>
+      {{if $p.SeriesName}}
+        <span>/</span>
+        <a href="/?series={{$p.SeriesName}}">📚 {{$p.SeriesName}}</a>
       {{end}}
     </div>
 
-    <h1 class="detail-title">{{$p.Title}}</h1>
-
-    <div class="detail-meta">
-      <a href="/u/{{$p.AuthorUsername}}" class="author-inline">
-        <span class="avatar-sm">{{initial $p.AuthorDisplayName}}</span>
-        <div>
-          <strong>{{$p.AuthorDisplayName}}</strong>
-          <span class="muted">@{{$p.AuthorUsername}}</span>
-          {{if eq $p.AuthorRole "admin"}}<span class="role-badge admin">Admin</span>{{end}}
-        </div>
-      </a>
-      <div class="muted small-text">
-        发布于 {{formatTime $p.CreatedAt}} · 浏览 {{$p.ViewCount}} · 回复 {{$p.CommentCount}}
-      </div>
-    </div>
-
-    <div class="detail-body">{{$p.Body}}</div>
-
-    <div class="detail-actions">
-      {{if $u}}
-      <form action="/posts/{{$p.ID}}/like" method="post" class="inline-form">
-        <button type="submit" class="btn {{if $p.LikedByViewer}}btn-primary{{else}}btn-ghost{{end}} btn-sm">
-          ▲ {{if $p.LikedByViewer}}已赞{{else}}点赞{{end}} ({{$p.LikeCount}})
-        </button>
-      </form>
-      {{else}}
-        <a href="/login?next=/posts/{{$p.ID}}" class="btn btn-ghost btn-sm">登录后点赞 ({{$p.LikeCount}})</a>
+    <article class="card detail-card" id="floor-1" data-floor="1">
+      {{if $p.CoverURL}}
+        <img class="article-cover" src="{{$p.CoverURL}}" alt="{{$p.Title}}" loading="lazy">
       {{end}}
 
-      {{if canModify $u $p.AuthorID}}
-        <div class="owner-actions">
-          {{if and $u $u.IsAdmin}}
-            <form action="/posts/{{$p.ID}}/pin" method="post" class="inline-form">
-              <button type="submit" class="btn btn-ghost btn-sm">{{if $p.IsPinned}}取消置顶{{else}}置顶{{end}}</button>
-            </form>
-            <form action="/posts/{{$p.ID}}/lock" method="post" class="inline-form">
-              <button type="submit" class="btn btn-ghost btn-sm">{{if $p.IsLocked}}解锁回复{{else}}锁定主题{{end}}</button>
-            </form>
-          {{end}}
-          <a href="/posts/{{$p.ID}}/edit" class="btn btn-ghost btn-sm">编辑</a>
-          <form action="/posts/{{$p.ID}}/delete" method="post" class="inline-form" data-confirm="确认删除这篇主题及其所有回复吗？">
-            <button type="submit" class="btn btn-danger btn-sm">删除</button>
-          </form>
-        </div>
-      {{end}}
-    </div>
-  </article>
-
-  <section class="comments-section">
-    <h2 class="section-heading">全部回复（{{len $d.Comments}}）</h2>
-
-    {{if not $d.Comments}}
-      <div class="card muted">暂时还没有回复，来发表第一条评论吧。</div>
-    {{else}}
-      <div class="comment-list">
-        {{range $idx, $cm := $d.Comments}}
-        <div class="card comment-card" id="comment-{{$cm.ID}}">
-          <div class="comment-head">
-            <a href="/u/{{$cm.AuthorUsername}}" class="author-inline">
-              <span class="avatar-xs">{{initial $cm.AuthorDisplayName}}</span>
-              <strong>{{$cm.AuthorDisplayName}}</strong>
-              <span class="muted">@{{$cm.AuthorUsername}}</span>
-              {{if eq $cm.AuthorRole "admin"}}<span class="role-badge admin">Admin</span>{{end}}
-            </a>
-            <div class="comment-meta">
-              <a class="muted small-text" href="#comment-{{$cm.ID}}" title="本楼链接">#{{add $idx 1}} · {{timeAgo $cm.CreatedAt}}</a>
-              {{if canModify $u $cm.AuthorID}}
-                <form action="/comments/{{$cm.ID}}/delete" method="post" class="inline-form" data-confirm="确认删除这条回复？">
-                  <button type="submit" class="link-danger">删除</button>
-                </form>
-              {{end}}
-            </div>
-          </div>
-          <div class="comment-body">{{$cm.Body}}</div>
-        </div>
+      <div class="post-badges">
+        <span class="floor-tag floor-op">1楼 · 楼主</span>
+        {{if $p.IsPinned}}<span class="badge badge-pin">置顶</span>{{end}}
+        {{if $p.IsFeatured}}<span class="badge badge-featured">💎 精品</span>{{end}}
+        {{if eq $p.PostType "article"}}<span class="badge badge-article">📖 专栏文章</span>{{end}}
+        {{if eq $p.PostType "debate"}}<span class="badge badge-debate">⚖️ 正反辩论台</span>{{end}}
+        {{if eq $p.PostType "question"}}<span class="badge badge-question">{{if $p.AcceptedCommentID}}✓ 已解决{{else}}❓ 技术问答{{end}}</span>{{end}}
+        {{if gt $p.BountyXP 0}}<span class="badge badge-bounty">🏆 {{if $p.BountyAwarded}}悬赏 {{$p.BountyXP}} XP 已发放{{else}}悬赏 {{$p.BountyXP}} XP 进行中{{end}}</span>{{end}}
+        {{if $p.IsLocked}}<span class="badge badge-lock">已锁定</span>{{end}}
+        <a href="/?category={{$p.CategorySlug}}" class="badge badge-cat">{{$p.CategoryName}}</a>
+        {{range $p.Tags}}
+          <a href="/?tag={{.}}" class="badge badge-tag">#{{.}}</a>
         {{end}}
       </div>
+
+      <h1 class="detail-title">{{$p.Title}}</h1>
+
+      <div class="detail-meta">
+        <div class="author-row">
+          <a href="/u/{{$p.AuthorUsername}}" class="author-inline">
+            <span class="avatar-sm">{{initial $p.AuthorDisplayName}}</span>
+            <div>
+              <strong>{{$p.AuthorDisplayName}}</strong>
+              <span class="lv-badge lv-tier-{{$alv.Tier}}">Lv.{{$alv.Level}}</span>
+              <span class="trust-pill">{{trustCode $p.AuthorTrustLevel}}</span>
+              <span class="muted">@{{$p.AuthorUsername}}</span>
+              {{if eq $p.AuthorRole "admin"}}<span class="role-badge admin">Admin</span>{{end}}
+            </div>
+          </a>
+          {{if and $u (ne $u.ID $p.AuthorID)}}
+            <form action="/u/{{$p.AuthorUsername}}/follow" method="post" class="inline-form" data-ajax-follow>
+              <button type="submit" class="btn {{if $d.FollowedAuthor}}btn-ghost{{else}}btn-primary{{end}} btn-xs">
+                <span data-follow-label>{{if $d.FollowedAuthor}}已关注{{else}}＋ 关注{{end}}</span>
+                (<span data-follower-count>{{$d.AuthorFollowers}}</span>)
+              </button>
+            </form>
+          {{end}}
+        </div>
+        <div class="muted small-text detail-stats-row">
+          <span class="presence-pill" title="基于 SSE 的实时同屏在线共读">🟢 <span id="live-readers-count">{{$d.LiveReaders}}</span> 人共读</span>
+          <span>发布于 {{formatTime $p.CreatedAt}}</span>
+          <span>· 约 {{$d.ReadMinutes}} 分钟阅读</span>
+          <span>· 浏览 {{$p.ViewCount}}</span>
+          <span>· 回复 {{$p.CommentCount}}</span>
+          <button type="button" class="text-link btn-reset small-text" data-load-revisions="{{$p.ID}}">修订历史</button>
+        </div>
+      </div>
+
+      {{if eq $p.PostType "debate"}}
+      <section class="debate-arena-banner">
+        <div class="debate-sides">
+          <div class="debate-side pro">
+            <span class="stance-badge pro">🟢 正方</span>
+            <strong>{{if $p.ProLabel}}{{$p.ProLabel}}{{else}}支持正方{{end}}</strong>
+            <span class="muted small-text">{{$d.ProCount}} 条论点 ({{$d.ProPercent}}%)</span>
+          </div>
+          <div class="debate-vs">VS</div>
+          <div class="debate-side con">
+            <span class="stance-badge con">🔴 反方</span>
+            <strong>{{if $p.ConLabel}}{{$p.ConLabel}}{{else}}支持反方{{end}}</strong>
+            <span class="muted small-text">{{$d.ConCount}} 条论点 ({{$d.ConPercent}}%)</span>
+          </div>
+        </div>
+        <progress class="debate-meter" max="100" value="{{$d.ProPercent}}"></progress>
+      </section>
+      {{end}}
+
+      {{if $d.SeriesPosts}}
+      <div class="series-box">
+        <div class="series-head">📚 专栏系列：<strong>{{$p.SeriesName}}</strong>（共 {{len $d.SeriesPosts}} 篇）</div>
+        <ol class="series-list">
+          {{range $d.SeriesPosts}}
+            <li class="{{if eq .ID $p.ID}}current{{end}}">
+              {{if eq .ID $p.ID}}<strong>{{.Title}}（当前阅读）</strong>{{else}}<a href="/posts/{{.ID}}">{{.Title}}</a>{{end}}
+            </li>
+          {{end}}
+        </ol>
+      </div>
+      {{end}}
+
+      <div class="detail-body markdown-body" id="post-markdown-body" data-marginalia-host="{{$p.ID}}" data-quotable="true" data-quote-author="@{{$p.AuthorUsername}}" data-quote-floor="1楼">
+        {{if $d.RenderedBody}}{{$d.RenderedBody}}{{else}}{{$p.Body}}{{end}}
+      </div>
+      <div class="marginalia-hint muted small-text">💡 提示：点击任意段落右侧的「批注」气泡可展开段落级边注讨论（Marginalia），或选中文字划词引用。</div>
+
+      {{if $d.Poll}}
+      <section class="poll-box" id="poll-{{$d.Poll.ID}}" data-poll-box>
+        <div class="poll-head">
+          <h3>📊 投票：{{$d.Poll.Question}}</h3>
+          <span class="muted small-text" data-poll-total>共 {{$d.Poll.TotalVotes}} 人参与</span>
+        </div>
+        <div class="poll-options">
+          {{range $d.Poll.Options}}
+          <div class="poll-option-row {{if eq $d.Poll.ViewerOptionID .ID}}voted{{end}}" data-option-id="{{.ID}}">
+            {{if $u}}
+              <form action="/polls/{{$d.Poll.ID}}/vote" method="post" class="poll-vote-form" data-ajax-poll>
+                <input type="hidden" name="option_id" value="{{.ID}}">
+                <button type="submit" class="poll-option-btn">
+                  <span class="poll-label">{{if eq $d.Poll.ViewerOptionID .ID}}✓ {{end}}{{.Label}}</span>
+                  <span class="poll-pct">{{.Percent}}% ({{.VoteCount}})</span>
+                </button>
+              </form>
+            {{else}}
+              <div class="poll-option-btn">
+                <span class="poll-label">{{.Label}}</span>
+                <span class="poll-pct">{{.Percent}}% ({{.VoteCount}})</span>
+              </div>
+            {{end}}
+            <progress class="score-meter" max="100" value="{{.Percent}}"></progress>
+          </div>
+          {{end}}
+        </div>
+      </section>
+      {{end}}
+
+      {{if $p.Reactions}}
+      <div class="reaction-bar" data-reaction-bar="post" data-target-id="{{$p.ID}}">
+        {{range $p.Reactions}}
+          {{if $u}}
+            <form action="/posts/{{$p.ID}}/react" method="post" class="inline-form" data-ajax-react>
+              <input type="hidden" name="emoji" value="{{.Emoji}}">
+              <button type="submit" class="reaction-chip {{if .ReactedByViewer}}active{{end}}" data-emoji="{{.Emoji}}" title="{{.Label}}">
+                <span>{{.Icon}}</span>
+                <span class="reaction-cnt">{{.Count}}</span>
+              </button>
+            </form>
+          {{else}}
+            <span class="reaction-chip" title="{{.Label}}">{{.Icon}} <span class="reaction-cnt">{{.Count}}</span></span>
+          {{end}}
+        {{end}}
+      </div>
+      {{end}}
+
+      <div class="detail-actions">
+        <div class="action-group">
+          {{if $u}}
+          <form action="/posts/{{$p.ID}}/like" method="post" class="inline-form" data-ajax-like>
+            <button type="submit" class="btn {{if $p.LikedByViewer}}btn-primary{{else}}btn-ghost{{end}} btn-sm">
+              ▲ <span data-like-label>{{if $p.LikedByViewer}}已赞{{else}}点赞{{end}}</span> (<span data-like-count>{{$p.LikeCount}}</span>)
+            </button>
+          </form>
+          <form action="/posts/{{$p.ID}}/bookmark" method="post" class="inline-form" data-ajax-bookmark>
+            <button type="submit" class="btn {{if $p.BookmarkedByViewer}}btn-primary{{else}}btn-ghost{{end}} btn-sm">
+              ⭐ <span data-bm-label>{{if $p.BookmarkedByViewer}}已收藏{{else}}收藏{{end}}</span> (<span data-bm-count>{{$p.BookmarkCount}}</span>)
+            </button>
+          </form>
+          <button type="button" class="btn btn-ghost btn-sm" data-open-composer data-quote-hint="回复主楼">💬 快捷回复</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-report-target="post" data-report-id="{{$p.ID}}">举报</button>
+          {{else}}
+            <a href="/login?next=/posts/{{$p.ID}}" class="btn btn-ghost btn-sm">登录后点赞 ({{$p.LikeCount}})</a>
+          {{end}}
+        </div>
+
+        {{if canModify $u $p.AuthorID}}
+          <div class="owner-actions">
+            {{if and $u $u.IsAdmin}}
+              <form action="/posts/{{$p.ID}}/pin" method="post" class="inline-form">
+                <button type="submit" class="btn btn-ghost btn-sm">{{if $p.IsPinned}}取消置顶{{else}}置顶{{end}}</button>
+              </form>
+              <form action="/posts/{{$p.ID}}/feature" method="post" class="inline-form">
+                <button type="submit" class="btn btn-ghost btn-sm">{{if $p.IsFeatured}}取消加精{{else}}💎 加精{{end}}</button>
+              </form>
+              <form action="/posts/{{$p.ID}}/lock" method="post" class="inline-form">
+                <button type="submit" class="btn btn-ghost btn-sm">{{if $p.IsLocked}}解锁回复{{else}}锁定主题{{end}}</button>
+              </form>
+            {{end}}
+            <a href="/posts/{{$p.ID}}/edit" class="btn btn-ghost btn-sm">编辑</a>
+            <form action="/posts/{{$p.ID}}/delete" method="post" class="inline-form" data-confirm="确认删除这篇主题及其所有回复吗？">
+              <button type="submit" class="btn btn-danger btn-sm">删除</button>
+            </form>
+          </div>
+        {{end}}
+      </div>
+    </article>
+
+    <div id="live-reply-banner" class="live-banner hidden" role="status">
+      <span id="live-reply-text">⚡ 有新回复到达</span>
+      <button type="button" class="btn btn-primary btn-xs" data-reload-page>立即刷新查看</button>
+    </div>
+
+    <section class="comments-section" id="comments">
+      <div class="comments-toolbar">
+        <h2 class="section-heading">全部楼层（{{len $d.Comments}} 楼）</h2>
+        <div class="comment-filter-bar">
+          {{if eq $p.PostType "debate"}}
+            <a href="/posts/{{$p.ID}}?csort={{$d.CommentSort}}#comments" class="mode-pill {{if not $d.StanceFilter}}active{{end}}">全部立场</a>
+            <a href="/posts/{{$p.ID}}?stance=pro&csort={{$d.CommentSort}}#comments" class="mode-pill {{if eq $d.StanceFilter "pro"}}active{{end}}">🟢 正方</a>
+            <a href="/posts/{{$p.ID}}?stance=con&csort={{$d.CommentSort}}#comments" class="mode-pill {{if eq $d.StanceFilter "con"}}active{{end}}">🔴 反方</a>
+          {{end}}
+          <a href="/posts/{{$p.ID}}?only_op={{if $d.OnlyOP}}0{{else}}1{{end}}&csort={{$d.CommentSort}}#comments" class="reply-toggle {{if $d.OnlyOP}}active{{end}}">
+            {{if $d.OnlyOP}}✓ 只看楼主{{else}}只看楼主{{end}}
+          </a>
+          <a href="/posts/{{$p.ID}}?only_op={{if $d.OnlyOP}}1{{else}}0{{end}}&csort=asc#comments" class="mode-pill {{if eq $d.CommentSort "asc"}}active{{end}}">正序盖楼</a>
+          <a href="/posts/{{$p.ID}}?only_op={{if $d.OnlyOP}}1{{else}}0{{end}}&csort=desc#comments" class="mode-pill {{if eq $d.CommentSort "desc"}}active{{end}}">倒序看帖</a>
+          <a href="/posts/{{$p.ID}}?only_op={{if $d.OnlyOP}}1{{else}}0{{end}}&csort=hot#comments" class="mode-pill {{if eq $d.CommentSort "hot"}}active{{end}}">🔥 热门楼层</a>
+        </div>
+      </div>
+
+      {{if not $d.Comments}}
+        <div class="card muted">
+          {{if $d.OnlyOP}}楼主暂未发表后续楼层。<a href="/posts/{{$p.ID}}#comments" class="text-link">查看全部回复</a>{{else}}暂时还没有回复，来抢占 2 楼沙发吧！{{end}}
+        </div>
+      {{else}}
+        <div class="comment-list" data-keyboard-list>
+          {{range $idx, $cm := $d.Comments}}
+          {{$cmlv := levelInfo $cm.AuthorXP}}
+          <article class="card comment-card {{if $cm.IsAccepted}}comment-accepted{{end}}" id="comment-{{$cm.ID}}" data-floor="{{if gt $cm.FloorNo 0}}{{$cm.FloorNo}}{{else}}{{add $idx 2}}{{end}}" data-kb-item>
+            <div class="comment-head" id="floor-{{if gt $cm.FloorNo 0}}{{$cm.FloorNo}}{{else}}{{add $idx 2}}{{end}}">
+              <a href="/u/{{$cm.AuthorUsername}}" class="author-inline">
+                <span class="avatar-xs">{{initial $cm.AuthorDisplayName}}</span>
+                <strong>{{$cm.AuthorDisplayName}}</strong>
+                <span class="lv-badge lv-tier-{{$cmlv.Tier}}">Lv.{{$cmlv.Level}}</span>
+                {{if $cm.IsOP}}<span class="badge badge-op">楼主</span>{{end}}
+                {{if eq $cm.Stance "pro"}}<span class="stance-badge pro">🟢 正方</span>{{end}}
+                {{if eq $cm.Stance "con"}}<span class="stance-badge con">🔴 反方</span>{{end}}
+                {{if $cm.IsAccepted}}<span class="badge badge-solved">✓ 最佳答案</span>{{end}}
+                <span class="muted">@{{$cm.AuthorUsername}}</span>
+                {{if eq $cm.AuthorRole "admin"}}<span class="role-badge admin">Admin</span>{{end}}
+              </a>
+              <div class="comment-meta">
+                <a class="floor-tag" href="#comment-{{$cm.ID}}" title="本楼锚点">#{{if gt $cm.FloorNo 0}}{{$cm.FloorNo}}{{else}}{{add $idx 2}}{{end}}楼</a>
+                <span class="muted small-text">{{timeAgo $cm.CreatedAt}}</span>
+                {{if and (not $cm.IsDeleted) (canModify $u $cm.AuthorID)}}
+                  <form action="/comments/{{$cm.ID}}/delete" method="post" class="inline-form" data-confirm="确认删除这条回复？">
+                    <button type="submit" class="link-danger">删除</button>
+                  </form>
+                {{end}}
+              </div>
+            </div>
+
+            {{if $cm.IsDeleted}}
+              <div class="comment-body muted"><em>该楼层已被删除（保留楼层号与楼中楼对话）</em></div>
+            {{else}}
+              <div class="comment-body markdown-body" data-quotable="true" data-quote-author="@{{$cm.AuthorUsername}}" data-quote-floor="#{{if gt $cm.FloorNo 0}}{{$cm.FloorNo}}{{else}}{{add $idx 2}}{{end}}楼">
+                {{if $cm.RenderedHTML}}{{$cm.RenderedHTML}}{{else}}{{$cm.Body}}{{end}}
+              </div>
+
+              <div class="comment-foot">
+                <div class="action-group">
+                  {{if $u}}
+                    <form action="/comments/{{$cm.ID}}/like" method="post" class="inline-form" data-ajax-like>
+                      <button type="submit" class="quick-like-btn {{if $cm.LikedByViewer}}active{{end}}">
+                        ▲ <span data-like-count>{{$cm.LikeCount}}</span>
+                      </button>
+                    </form>
+                    {{if not $p.IsLocked}}
+                      <button type="button" class="text-btn" data-toggle-subreply="subform-{{$cm.ID}}" data-reply-user="" data-reply-label="回复 #{{$cm.FloorNo}}楼">
+                        💬 楼中楼{{if gt (len $cm.SubReplies) 0}} ({{len $cm.SubReplies}}){{end}}
+                      </button>
+                      <button type="button" class="text-btn" data-quote-comment="{{$cm.ID}}" data-quote-author="@{{$cm.AuthorUsername}}" data-quote-floor="#{{$cm.FloorNo}}楼">❝ 引用</button>
+                    {{end}}
+                    {{if or (eq $u.ID $p.AuthorID) $u.IsAdmin}}
+                      <form action="/posts/{{$p.ID}}/accept/{{$cm.ID}}" method="post" class="inline-form">
+                        <button type="submit" class="text-btn">{{if $cm.IsAccepted}}取消采纳{{else}}✓ 采纳答案{{end}}</button>
+                      </form>
+                    {{end}}
+                    <button type="button" class="text-btn" data-report-target="comment" data-report-id="{{$cm.ID}}">举报</button>
+                  {{else}}
+                    <span class="muted small-text">▲ {{$cm.LikeCount}}</span>
+                  {{end}}
+                </div>
+
+                {{if $cm.Reactions}}
+                <div class="reaction-bar compact" data-reaction-bar="comment" data-target-id="{{$cm.ID}}">
+                  {{range $cm.Reactions}}
+                    {{if or (gt .Count 0) $u}}
+                      {{if $u}}
+                        <form action="/comments/{{$cm.ID}}/react" method="post" class="inline-form" data-ajax-react>
+                          <input type="hidden" name="emoji" value="{{.Emoji}}">
+                          <button type="submit" class="reaction-chip sm {{if .ReactedByViewer}}active{{end}} {{if eq .Count 0}}zero-react{{end}}" data-emoji="{{.Emoji}}" title="{{.Label}}">
+                            <span>{{.Icon}}</span><span class="reaction-cnt">{{.Count}}</span>
+                          </button>
+                        </form>
+                      {{else if gt .Count 0}}
+                        <span class="reaction-chip sm">{{.Icon}} <span class="reaction-cnt">{{.Count}}</span></span>
+                      {{end}}
+                    {{end}}
+                  {{end}}
+                </div>
+                {{end}}
+              </div>
+            {{end}}
+
+            {{if or $cm.SubReplies (and $u (not $p.IsLocked))}}
+            <div class="sub-reply-box {{if not $cm.SubReplies}}empty-sub hidden{{end}}" id="subbox-{{$cm.ID}}">
+              {{if $cm.SubReplies}}
+              <div class="sub-reply-list">
+                {{range $sidx, $sr := $cm.SubReplies}}
+                <div class="sub-reply-item {{if ge $sidx 3}}sub-collapsed hidden{{end}}" id="comment-{{$sr.ID}}">
+                  <div class="sub-reply-head">
+                    <a href="/u/{{$sr.AuthorUsername}}" class="text-link">{{$sr.AuthorDisplayName}}</a>
+                    {{if $sr.IsOP}}<span class="badge badge-op">楼主</span>{{end}}
+                    {{if $sr.ReplyToDisplayName}}
+                      <span class="muted">回复</span>
+                      <a href="/u/{{$sr.ReplyToUsername}}" class="text-link">@{{$sr.ReplyToDisplayName}}</a>
+                    {{end}}
+                    <span class="muted small-text">· {{timeAgo $sr.CreatedAt}}</span>
+                    <div class="sub-reply-actions">
+                      {{if $u}}
+                        <form action="/comments/{{$sr.ID}}/like" method="post" class="inline-form" data-ajax-like>
+                          <button type="submit" class="quick-like-btn sm {{if $sr.LikedByViewer}}active{{end}}">▲ <span data-like-count>{{$sr.LikeCount}}</span></button>
+                        </form>
+                        {{if not $p.IsLocked}}
+                          <button type="button" class="text-btn" data-toggle-subreply="subform-{{$cm.ID}}" data-reply-user="{{$sr.AuthorID}}" data-reply-label="回复 @{{$sr.AuthorDisplayName}}">回复</button>
+                        {{end}}
+                      {{end}}
+                      {{if canModify $u $sr.AuthorID}}
+                        <form action="/comments/{{$sr.ID}}/delete" method="post" class="inline-form" data-confirm="删除这条楼中楼回复？">
+                          <button type="submit" class="link-danger">删除</button>
+                        </form>
+                      {{end}}
+                    </div>
+                  </div>
+                  <div class="sub-reply-body markdown-body">
+                    {{if $sr.RenderedHTML}}{{$sr.RenderedHTML}}{{else}}{{$sr.Body}}{{end}}
+                  </div>
+                </div>
+                {{end}}
+                {{if gt (len $cm.SubReplies) 3}}
+                  <button type="button" class="text-link btn-reset small-text expand-sub-btn" data-expand-subs="subbox-{{$cm.ID}}">
+                    展开其余 {{sub (len $cm.SubReplies) 3}} 条楼中楼回复 ↓
+                  </button>
+                {{end}}
+              </div>
+              {{end}}
+
+              {{if and $u (not $p.IsLocked)}}
+              <form action="/posts/{{$p.ID}}/comments" method="post" class="sub-reply-form hidden" id="subform-{{$cm.ID}}">
+                <input type="hidden" name="root_comment_id" value="{{$cm.ID}}">
+                <input type="hidden" name="reply_to_user_id" value="" data-reply-to-input>
+                <div class="sub-form-row">
+                  <input type="text" name="body" required minlength="2" maxlength="1000" placeholder="回复 #{{$cm.FloorNo}}楼（支持 @提及 与 Markdown）" data-subreply-input>
+                  <button type="submit" class="btn btn-primary btn-xs">发送</button>
+                </div>
+              </form>
+              {{end}}
+            </div>
+            {{end}}
+          </article>
+          {{end}}
+        </div>
+      {{end}}
+
+      <div class="card reply-card" id="reply">
+        {{if and $p.IsLocked (not (and $u $u.IsAdmin))}}
+          <p class="muted">该主题已被管理员锁定，暂不接受新回复。</p>
+        {{else if $u}}
+          <h3>发表回复（支持 Markdown、@用户名 与 #楼层引用）{{if $p.IsLocked}} <span class="badge badge-lock">管理员可回复锁定主题</span>{{end}}</h3>
+          <form action="/posts/{{$p.ID}}/comments" method="post" class="stack-form" data-draft-key="reply-{{$p.ID}}">
+            {{if eq $p.PostType "debate"}}
+            <div class="stance-picker">
+              <span class="small-text muted">选择你的辩论立场：</span>
+              <label class="stance-option pro"><input type="radio" name="stance" value="pro" checked> 🟢 正方（{{if $p.ProLabel}}{{$p.ProLabel}}{{else}}支持正方{{end}}）</label>
+              <label class="stance-option con"><input type="radio" name="stance" value="con"> 🔴 反方（{{if $p.ConLabel}}{{$p.ConLabel}}{{else}}支持反方{{end}}）</label>
+              <label class="stance-option"><input type="radio" name="stance" value="neutral"> ⚪ 中立补充</label>
+            </div>
+            {{end}}
+            <textarea id="main-reply-textarea" name="body" rows="4" required minlength="2" maxlength="5000" placeholder="写下你的观点、代码片段或实验数据…（按 r 可呼出悬浮编辑器）"></textarea>
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary">提交回复</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-preview-target="main-reply-textarea" data-preview-out="reply-preview-box">预览排版</button>
+            </div>
+            <div id="reply-preview-box" class="preview-pane markdown-body hidden"></div>
+          </form>
+        {{else}}
+          <p class="muted">登录后即可参与楼中楼讨论、表态与投票。</p>
+          <a href="/login?next=/posts/{{$p.ID}}" class="btn btn-primary btn-sm">去登录</a>
+        {{end}}
+      </div>
+    </section>
+  </div>
+
+  <aside class="detail-aside">
+    {{if $d.TOC}}
+    <section class="card toc-card">
+      <h3>📑 文章目录</h3>
+      <nav class="toc-nav" aria-label="文章目录" data-toc-nav>
+        {{range $d.TOC}}
+          <a href="#{{.ID}}" class="toc-link toc-lv-{{.Level}}" data-toc-target="{{.ID}}">{{.Text}}</a>
+        {{end}}
+      </nav>
+    </section>
     {{end}}
 
-    <div class="card reply-card" id="reply">
-      {{if and $p.IsLocked (not (and $u $u.IsAdmin))}}
-        <p class="muted">该主题已被管理员锁定，暂不接受新回复。</p>
-      {{else if $u}}
-        <h3>发表回复{{if $p.IsLocked}} <span class="badge badge-lock">管理员可回复锁定主题</span>{{end}}</h3>
-        <form action="/posts/{{$p.ID}}/comments" method="post" class="stack-form">
-          <textarea name="body" rows="4" required minlength="2" maxlength="5000" placeholder="写下你的观点、实验数据或补充说明…"></textarea>
-          <div class="form-actions">
-            <button type="submit" class="btn btn-primary">提交回复</button>
-          </div>
-        </form>
+    <section class="card backlinks-card">
+      <h3>🔗 双向引用（{{len $d.Backlinks}}）</h3>
+      {{if $d.Backlinks}}
+        <ul class="backlink-list">
+          {{range $d.Backlinks}}
+            <li>
+              <a href="/posts/{{.SourcePostID}}" class="text-link">{{.SourceTitle}}</a>
+              <div class="muted small-text">{{.AuthorDisplayName}} · {{.Context}}</div>
+            </li>
+          {{end}}
+        </ul>
       {{else}}
-        <p class="muted">登录后即可参与讨论和点赞。</p>
-        <a href="/login?next=/posts/{{$p.ID}}" class="btn btn-primary btn-sm">去登录</a>
+        <p class="muted small-text">暂无其他主题反向引用本帖。在别处使用 <code>[[#{{$p.ID}}]]</code> 即可自动建链！</p>
       {{end}}
-    </div>
-  </section>
+      <a href="/graph" class="text-link small-text">在知识图谱中探索关联 →</a>
+    </section>
+
+    <section class="card timeline-card" id="timeline-scrubber">
+      <h3>🧭 阅读进度</h3>
+      <div class="timeline-readout">
+        <strong id="timeline-current">1 / {{$d.TotalFloors}} 楼</strong>
+        <span class="muted small-text" id="timeline-pct">0%</span>
+      </div>
+      <progress id="timeline-progress" class="score-meter" max="100" value="0"></progress>
+      <div class="timeline-actions">
+        <a href="#floor-1" class="btn btn-ghost btn-xs">↑ 主楼</a>
+        <a href="#reply" class="btn btn-ghost btn-xs">↓ 底部回复</a>
+      </div>
+      <form class="jump-floor-form" data-jump-floor>
+        <input type="number" min="1" placeholder="跳至楼层号" aria-label="跳至楼层号">
+        <button type="submit" class="btn btn-ghost btn-xs">直达</button>
+      </form>
+      {{if and $u (not $p.IsLocked)}}
+        <button type="button" class="btn btn-primary btn-sm full-width mt-12" data-open-composer>✍️ 悬浮回复框 (r)</button>
+      {{end}}
+    </section>
+  </aside>
 </div>
+
+<aside id="marginalia-drawer" class="marginalia-drawer hidden" aria-label="段落批注面板">
+  <div class="modal-head">
+    <h3 id="marginalia-title">✍️ 段落批注</h3>
+    <button type="button" class="icon-btn" id="marginalia-close" aria-label="关闭">✕</button>
+  </div>
+  <blockquote id="marginalia-quote" class="marginalia-quote"></blockquote>
+  <div id="marginalia-list" class="marginalia-list"></div>
+  {{if and $u (not $p.IsLocked)}}
+  <form id="marginalia-form" class="stack-form mt-12">
+    <input type="hidden" name="paragraph_key" id="marginalia-para-key">
+    <textarea id="marginalia-input" name="body" rows="3" required minlength="2" maxlength="1000" placeholder="针对这一段落写下你的批注、质疑或补充证据…"></textarea>
+    <button type="submit" class="btn btn-primary btn-sm">发表段落批注 (+4 XP)</button>
+  </form>
+  {{else}}
+    <p class="muted small-text mt-12"><a href="/login?next=/posts/{{$p.ID}}" class="text-link">登录后</a>即可对该段落发表边注。</p>
+  {{end}}
+</aside>
+
+<button id="quote-float-btn" class="quote-popover hidden" type="button">❝ 引用选中内容</button>
+
+{{if and $u (not $p.IsLocked)}}
+<section id="floating-composer" class="floating-composer hidden" aria-label="悬浮回复编辑器">
+  <div class="composer-bar">
+    <strong id="composer-title">回复主题：{{$p.Title}}</strong>
+    <div class="composer-controls">
+      <button type="button" class="icon-btn" data-minimize-composer title="最小化/展开">_</button>
+      <button type="button" class="icon-btn" data-close-composer title="关闭">✕</button>
+    </div>
+  </div>
+  <form action="/posts/{{$p.ID}}/comments" method="post" class="composer-body" data-draft-key="float-reply-{{$p.ID}}">
+    <textarea id="floating-reply-input" name="body" rows="4" required minlength="2" maxlength="5000" placeholder="边翻楼边写回复，选中正文任意文字即可点击引用…"></textarea>
+    <div class="composer-foot">
+      <span class="muted small-text">支持 Markdown / @提及 / #楼层引用</span>
+      <div class="action-group">
+        <button type="button" class="btn btn-ghost btn-xs" data-preview-target="floating-reply-input" data-preview-out="float-preview-box">预览</button>
+        <button type="submit" class="btn btn-primary btn-sm">发布回复</button>
+      </div>
+    </div>
+    <div id="float-preview-box" class="preview-pane markdown-body hidden"></div>
+  </form>
+</section>
+{{end}}
+
+<dialog id="revisions-dialog" class="modal-dialog modal-lg">
+  <div class="modal-head">
+    <h3>🕘 修订历史记录</h3>
+    <button type="button" class="icon-btn" data-close-dialog="revisions-dialog" aria-label="关闭">✕</button>
+  </div>
+  <div id="revisions-body" class="revisions-body">
+    <p class="muted">加载中…</p>
+  </div>
+</dialog>
+
+<dialog id="report-dialog" class="modal-dialog">
+  <div class="modal-head">
+    <h3>🚩 举报违规内容</h3>
+    <button type="button" class="icon-btn" data-close-dialog="report-dialog" aria-label="关闭">✕</button>
+  </div>
+  <form action="/reports" method="post" class="stack-form" data-ajax-report>
+    <input type="hidden" name="target_type" id="report-target-type">
+    <input type="hidden" name="target_id" id="report-target-id">
+    <div class="form-row">
+      <label for="report-reason">举报原因</label>
+      <select id="report-reason" name="reason" required>
+        <option value="spam">垃圾广告 / 恶意刷屏</option>
+        <option value="harassment">人身攻击 / 不友善言论</option>
+        <option value="misinfo">虚假信息 / 钓鱼链接</option>
+        <option value="offtopic">严重离题 / 灌水</option>
+      </select>
+    </div>
+    <div class="form-row">
+      <label for="report-detail">补充说明（可选）</label>
+      <textarea id="report-detail" name="detail" rows="3" maxlength="400" placeholder="说明具体违规点，方便管理员核查…"></textarea>
+    </div>
+    <div class="form-actions">
+      <button type="submit" class="btn btn-danger btn-sm">提交举报</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-close-dialog="report-dialog">取消</button>
+    </div>
+  </form>
+</dialog>
 {{end}}
