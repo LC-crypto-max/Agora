@@ -350,10 +350,10 @@ func (s *PostgresStore) seedSpatialGameplay(ctx context.Context) error {
 	var loungeCnt int
 	if err := s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM lounge_messages`).Scan(&loungeCnt); err == nil && loungeCnt == 0 {
 		demos := []model.LoungeMessage{
-			{AuthorID: adminID, Body: "欢迎来到 Agora 实时广场！点上方「🌠 弹幕」可开启全屏弹幕飘屏！", IsDanmaku: true, ColorTone: "blue"},
-			{AuthorID: gopherID, Body: "刚试了下卡片上的「👁 速览」悬浮窗，刷帖完全不用来回切页，太顺手了！", IsDanmaku: true, ColorTone: "emerald"},
-			{AuthorID: searchID, Body: "我在预测市场押了 50 XP，欢迎来 /predictions 跟我对赌！", IsDanmaku: true, ColorTone: "amber"},
-			{AuthorID: adminID, Body: "悬停在任意作者头像上还有玻璃拟态名片与动态成就勋章墙哦~", IsDanmaku: true, ColorTone: "violet"},
+			{AuthorID: adminID, Body: "欢迎来到实时广场，点右上角「弹幕」可以按需开启飘屏。", IsDanmaku: true, ColorTone: "blue"},
+			{AuthorID: gopherID, Body: "帖子列表里的「速览」挺顺手，不用来回切页面就能先看正文和热评。", IsDanmaku: true, ColorTone: "emerald"},
+			{AuthorID: searchID, Body: "关于单体还是微服务的预测议题已经开了，欢迎来 /predictions 投票。", IsDanmaku: true, ColorTone: "amber"},
+			{AuthorID: adminID, Body: "把鼠标移到作者头像上可以直接看个人简介和活跃徽章。", IsDanmaku: true, ColorTone: "violet"},
 		}
 		for i := range demos {
 			_ = s.CreateLoungeMessage(ctx, &demos[i])
@@ -396,8 +396,8 @@ func (s *PostgresStore) seedSpatialGameplay(ctx context.Context) error {
 	if err := s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM time_capsules`).Scan(&capCnt); err == nil && capCnt == 0 {
 		unlocked := &model.TimeCapsule{
 			AuthorID: adminID,
-			Title:    "创世胶囊：致第一位打开 Agora 空间版的朋友",
-			Body:     "如果你看到这段文字，说明这枚创世时光胶囊已经成功破封！\n\n我们希望 Agora 不只是冷冰冰的贴文列表，而是一座既有贴吧烟火气、又能沉淀双链知识图谱、还能一起预测趋势与发射弹幕的数字游乐场。欢迎你也封存一枚属于自己的胶囊！",
+			Title:    "第一枚时光胶囊：写给打开 Agora 的朋友",
+			Body:     "如果你看到这段文字，说明这枚示例时光胶囊已经到期解锁。\n\n做 Agora 的初衷很简单：希望社区不只是刷完即忘的时间流，既能像老贴吧那样顺手盖楼聊天，又能把真正有价值的讨论沉淀成可检索、可带走的知识网络。",
 			UnlockAt: time.Now().Add(-2 * time.Hour),
 		}
 		if err := s.CreateTimeCapsule(ctx, unlocked); err == nil {

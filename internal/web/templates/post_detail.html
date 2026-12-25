@@ -24,11 +24,11 @@
       <div class="post-badges">
         <span class="floor-tag floor-op">1楼 · 楼主</span>
         {{if $p.IsPinned}}<span class="badge badge-pin">置顶</span>{{end}}
-        {{if $p.IsFeatured}}<span class="badge badge-featured">💎 精品</span>{{end}}
-        {{if eq $p.PostType "article"}}<span class="badge badge-article">📖 专栏文章</span>{{end}}
-        {{if eq $p.PostType "debate"}}<span class="badge badge-debate">⚖️ 正反辩论台</span>{{end}}
-        {{if eq $p.PostType "question"}}<span class="badge badge-question">{{if $p.AcceptedCommentID}}✓ 已解决{{else}}❓ 技术问答{{end}}</span>{{end}}
-        {{if gt $p.BountyXP 0}}<span class="badge badge-bounty">🏆 {{if $p.BountyAwarded}}悬赏 {{$p.BountyXP}} XP 已发放{{else}}悬赏 {{$p.BountyXP}} XP 进行中{{end}}</span>{{end}}
+        {{if $p.IsFeatured}}<span class="badge badge-featured">精品</span>{{end}}
+        {{if eq $p.PostType "article"}}<span class="badge badge-article">专栏</span>{{end}}
+        {{if eq $p.PostType "debate"}}<span class="badge badge-debate">辩论台</span>{{end}}
+        {{if eq $p.PostType "question"}}<span class="badge badge-question">{{if $p.AcceptedCommentID}}已解决{{else}}问答{{end}}</span>{{end}}
+        {{if gt $p.BountyXP 0}}<span class="badge badge-bounty">{{if $p.BountyAwarded}}已结赏 {{$p.BountyXP}} XP{{else}}悬赏 {{$p.BountyXP}} XP{{end}}</span>{{end}}
         {{if $p.IsLocked}}<span class="badge badge-lock">已锁定</span>{{end}}
         <a href="/?category={{$p.CategorySlug}}" class="badge badge-cat">{{$p.CategoryName}}</a>
         {{range $p.Tags}}
@@ -105,7 +105,7 @@
       <div class="detail-body markdown-body" id="post-markdown-body" data-marginalia-host="{{$p.ID}}" data-quotable="true" data-quote-author="@{{$p.AuthorUsername}}" data-quote-floor="1楼">
         {{if $d.RenderedBody}}{{$d.RenderedBody}}{{else}}{{$p.Body}}{{end}}
       </div>
-      <div class="marginalia-hint muted small-text">💡 提示：点击任意段落右侧的「批注」气泡可展开段落级边注讨论（Marginalia），或选中文字划词引用。</div>
+      <div class="marginalia-hint muted small-text">提示：点击段落右侧「批注」可展开边注讨论，选中正文文字可直接引用回复。</div>
 
       {{if $d.Poll}}
       <section class="poll-box" id="poll-{{$d.Poll.ID}}" data-poll-box>
