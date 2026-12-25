@@ -12,7 +12,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/LC-crypto-max/Agora?include_prereleases)](https://github.com/LC-crypto-max/Agora/releases)
 
-[设计思考与取舍](#设计思考与工程权衡) · [与主流论坛对比](#与主流开源论坛的取舍对比) · [实机界面](#实机界面预览) · [快速试玩](#30-秒本地试玩) · [技术附录](docs/TECHNICAL_APPENDIX.md)
+[下载发行版](https://github.com/LC-crypto-max/Agora/releases/latest) · [更新日志](CHANGELOG.md) · [设计思考与取舍](#设计思考与工程权衡) · [与主流论坛对比](#与主流开源论坛的取舍对比) · [实机界面](#实机界面预览) · [快速试玩](#30-秒本地试玩) · [技术附录](docs/TECHNICAL_APPENDIX.md)
 
 <br/>
 
@@ -48,7 +48,7 @@ Agora 在设计与迭代中，重点做了四件事：
 
 ### 4. 让有价值的讨论沉淀下来，且不锁定数据
 - 同一站点内融合了 **贴吧式楼中楼讨论**（连续楼层、两层楼中楼、只看楼主、划词引用）、**Markdown 专栏博客**（TOC 目录、连载系列、RSS）、**悬赏问答** 与 **正反辩论台**（阵营立场与势能比例条）。
-- 在任意帖子里用 `[[#帖子ID]]` 或 `[[标题关键词]]` 即可建立双向链接，在 `/graph` 查看引用脉络；并且原生支持单帖 `导出 .md` 与全站 **`导出 Obsidian Vault (.zip)`**（附带 `.obsidian/graph.json`），社区积累的知识随时可以完整带走。
+- 在任意帖子里用 `[[#帖子ID]]` 或 `[[标题关键词]]` 即可建立双向链接，在 `/graph` 查看引用脉络。单帖可导出为 Markdown，**导出 Obsidian Vault (.zip)** 可打包最多 20 篇帖子（置顶优先，其余按发布时间倒序），附带 `.obsidian/graph.json`。
 
 ---
 
@@ -108,7 +108,7 @@ docker compose up -d --build
 
 ### 本地源码运行（无需 Docker）
 
-需要 Go 1.24+ 与 PostgreSQL 16+：
+需要 Go 1.26+ 与 PostgreSQL 16+：
 
 ```powershell
 # Windows：初始化并启动本地独立 PostgreSQL 后启动

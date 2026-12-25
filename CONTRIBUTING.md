@@ -4,7 +4,7 @@
 
 ## 1. 开发环境准备
 
-- Go 1.24 或更高版本（参见 `go.mod`）
+- Go 1.26 或更高版本（参见 `go.mod`）
 - PostgreSQL 16 或更高版本（推荐启用 `pg_trgm` 扩展）
 
 ### Windows 本地快速初始化（无需 Docker）
