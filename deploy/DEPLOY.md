@@ -7,7 +7,8 @@
 - 创建系统专用运行账号：
   ```bash
   sudo useradd --system --home-dir /opt/agora --shell /usr/sbin/nologin agora
-  sudo mkdir -p /opt/agora /etc/agora /var/backups/agora /var/log/caddy
+  sudo mkdir -p /opt/agora/deploy /etc/agora
+  sudo install -d -m 0700 -o agora -g agora /var/backups/agora
   sudo chown root:agora /etc/agora
   sudo chmod 0750 /etc/agora
   ```
@@ -23,17 +24,21 @@ sudo -u postgres psql -d agora -c "CREATE EXTENSION IF NOT EXISTS pg_trgm;"
 ```
 
 ## 3. 安装程序、配置与首个管理员
-1. 将发布包中的 `agora`（Linux amd64 二进制）放到 `/opt/agora/agora`（权限 `0755`，属主 `root:root`）。
+1. 解压与主机架构匹配的 Linux 发布包，在解压目录中安装程序和备份脚本。
+   ```bash
+   sudo install -m 0755 agora /opt/agora/agora
+   sudo install -m 0755 deploy/backup-postgres.sh deploy/restore-postgres.sh /opt/agora/deploy/
+   ```
 2. 复制 `deploy/agora.env.example` 到 `/etc/agora/.env`，修改 `AGORA_PUBLIC_URL=https://你的域名` 与 `DATABASE_URL`，收紧权限：
    ```bash
    sudo chown root:agora /etc/agora/.env
    sudo chmod 0640 /etc/agora/.env
    ```
-3. 执行数据库迁移并初始化首位管理员（密码至少 15 字符，经标准输入传入，避免出现在进程列表与 shell 历史中）：
+3. 在 `/etc/agora` 下运行程序，让它从当前目录读取 `.env`。管理员密码至少 15 字符，经标准输入传入。
    ```bash
-   sudo -u agora bash -lc 'set -a; source /etc/agora/.env; set +a; /opt/agora/agora -migrate-only'
+   sudo -u agora sh -c 'cd /etc/agora && exec /opt/agora/agora -migrate-only'
    read -r -s -p "Admin password (min 15 chars): " ADMIN_PW; echo
-   printf '%s\n' "$ADMIN_PW" | sudo -u agora bash -lc 'set -a; source /etc/agora/.env; set +a; /opt/agora/agora -init-admin owner -admin-email owner@example.com'
+   printf '%s\n' "$ADMIN_PW" | sudo -u agora sh -c 'cd /etc/agora && exec /opt/agora/agora -init-admin owner -admin-email owner@example.com'
    unset ADMIN_PW
    ```
 
@@ -46,9 +51,10 @@ sudo systemctl status agora
 sudo journalctl -u agora -n 30 --no-pager
 ```
 
-将 `deploy/Caddyfile` 中的 `forum.example.com` 替换为你的域名并部署到 `/etc/caddy/Caddyfile`，校验并重载：
+安装 Caddy 后，将 `deploy/Caddyfile` 中的 `forum.example.com` 替换为你的域名并部署到 `/etc/caddy/Caddyfile`。为默认的 `caddy` 服务账号准备日志目录，校验并重载。
 ```bash
-sudo caddy validate --config /etc/caddy/Caddyfile
+sudo install -d -m 0750 -o caddy -g caddy /var/log/caddy
+sudo -u caddy caddy validate --config /etc/caddy/Caddyfile
 sudo systemctl reload caddy
 ```
 
@@ -60,15 +66,17 @@ sudo systemctl reload caddy
 - 确认准备开放注册时，将 `/etc/agora/.env` 中 `AGORA_REGISTRATION=open` 后执行 `sudo systemctl restart agora`。
 
 ## 6. 定时备份、恢复演练与版本回滚
-- **每日定时备份**（示例 cron，以 `agora` 用户运行）：
+- **每日定时备份**。使用 `sudo -u agora crontab -e` 添加以下任务。示例使用本机 Unix Socket 和默认的 `agora` 数据库。
   ```cron
-  15 3 * * * /opt/agora/deploy/backup-postgres.sh >> /var/log/agora-backup.log 2>&1
+  15 3 * * * /opt/agora/deploy/backup-postgres.sh >> /var/backups/agora/backup.log 2>&1
   ```
 - **独立库恢复演练**（不影响线上）：
   ```bash
   sudo -u postgres createdb --owner=agora agora_restore_test
-  /opt/agora/deploy/restore-postgres.sh /var/backups/agora/agora-YYYYMMDDTHHMMSSZ.dump agora_restore_test
-  sudo -u postgres dropdb agora_restore_test
+  sudo -u agora /opt/agora/deploy/restore-postgres.sh /var/backups/agora/agora-YYYYMMDDTHHMMSSZ.dump agora_restore_test
+  sudo -u postgres psql -d agora_restore_test -c 'SELECT count(*) FROM posts;'
+  # 确认恢复结果符合预期后，再单独执行以下清理命令。
+  # sudo -u postgres dropdb agora_restore_test
   ```
 - **版本回滚**：
   1. 保留旧版二进制为 `/opt/agora/agora.prev`；
