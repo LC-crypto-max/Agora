@@ -3,7 +3,26 @@
 <div class="auth-col">
   <div class="card">
     <h1>注册新账号</h1>
-    <p class="muted">加入 Agora，提出问题、分享经验，或参与感兴趣的讨论。</p>
+    <p class="muted">加入 Agora，提出问题、分享专栏，或用第三方账号一键创建。</p>
+
+    {{if $d.OAuthProviders}}
+    <div class="oauth-grid mb-14">
+      {{range $d.OAuthProviders}}
+        {{if .Configured}}
+          <a href="/auth/oauth/{{.Name}}?next={{$d.Next}}" class="oauth-btn oauth-{{.Name}}">
+            <span class="oauth-mark">{{if eq .Name "github"}}GH{{else if eq .Name "qq"}}QQ{{else}}微信{{end}}</span>
+            <span>用 {{.DisplayName}} 注册</span>
+          </a>
+        {{else}}
+          <span class="oauth-btn oauth-{{.Name}} oauth-unconfigured" title="需在 .env 配置 {{.EnvHint}}">
+            <span class="oauth-mark">{{if eq .Name "github"}}GH{{else if eq .Name "qq"}}QQ{{else}}微信{{end}}</span>
+            <span>{{.DisplayName}}（待配置）</span>
+          </span>
+        {{end}}
+      {{end}}
+    </div>
+    <div class="oauth-divider"><span>或使用邮箱密码注册</span></div>
+    {{end}}
 
     <form action="/register" method="post" class="stack-form">
       <input type="hidden" name="next" value="{{$d.Next}}">

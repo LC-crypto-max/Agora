@@ -1598,3 +1598,43 @@ h1, h2, h3, .brand-name {
   .nav-links { grid-row: 2; grid-column: 2 / 4; justify-content: flex-end; }
   .topbar-search { grid-row: 2; grid-column: 1 / 2; max-width: none; }
 }
+
+
+/* Multi-Provider OAuth Buttons & Account Binding Panel */
+.mb-14 { margin-bottom: 14px; }
+.oauth-divider {
+  display: flex; align-items: center; gap: 10px; margin: 16px 0 12px;
+  color: var(--muted); font-size: 0.82rem;
+}
+.oauth-divider::before, .oauth-divider::after {
+  content: ""; flex: 1; height: 1px; background: var(--border);
+}
+.oauth-grid { display: flex; flex-direction: column; gap: 8px; }
+.oauth-btn {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  padding: 9px 14px; border-radius: 10px; font-weight: 650; font-size: 0.9rem;
+  border: 1px solid var(--border); transition: transform 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease;
+}
+.oauth-btn:hover { transform: translateY(-1px); box-shadow: var(--shadow); }
+.oauth-github { background: #1c1917; color: #ffffff; border-color: #1c1917; }
+.oauth-qq { background: #0ea5e9; color: #ffffff; border-color: #0ea5e9; }
+.oauth-wechat { background: #07c160; color: #ffffff; border-color: #07c160; }
+.oauth-unconfigured {
+  opacity: 0.52; cursor: not-allowed; background: var(--surface-muted); color: var(--muted); border-color: var(--border);
+}
+.oauth-unconfigured:hover { transform: none; box-shadow: none; }
+.oauth-mark {
+  display: inline-grid; place-items: center; min-width: 28px; height: 22px; padding: 0 6px;
+  border-radius: 6px; font-size: 0.72rem; font-weight: 800; background: rgba(255, 255, 255, 0.2);
+}
+.oauth-unconfigured .oauth-mark { background: var(--surface); color: var(--muted); }
+
+.oauth-binding-list { display: flex; flex-direction: column; gap: 10px; }
+.oauth-binding-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 12px 14px; border-radius: 12px; background: var(--surface-muted); border: 1px solid var(--border);
+}
+.oauth-binding-info { display: flex; align-items: center; gap: 12px; }
+.oauth-mark-github { background: #1c1917; color: #fff; }
+.oauth-mark-qq { background: #0ea5e9; color: #fff; }
+.oauth-mark-wechat { background: #07c160; color: #fff; }

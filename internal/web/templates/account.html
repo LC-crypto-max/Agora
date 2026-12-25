@@ -76,6 +76,45 @@
     </div>
   </div>
 
+  <div class="card" id="oauth-bindings">
+    <div class="card-head">
+      <div>
+        <h2>第三方账号绑定（GitHub / QQ / 微信）</h2>
+        <p class="muted small-text">同一个 Agora 账号可同时绑定多个第三方登录方式，跨设备随时一键登录。</p>
+      </div>
+    </div>
+    <div class="oauth-binding-list">
+      {{range $d.OAuthBindings}}
+      <div class="oauth-binding-row">
+        <div class="oauth-binding-info">
+          <span class="oauth-mark oauth-mark-{{.Status.Name}}">{{if eq .Status.Name "github"}}GH{{else if eq .Status.Name "qq"}}QQ{{else}}微信{{end}}</span>
+          <div>
+            <strong>{{.Status.DisplayName}}</strong>
+            {{if .Linked}}
+              <div class="small-text">已绑定：<strong>{{.Linked.ProviderUsername}}</strong> <span class="muted">({{.Linked.ProviderUserID}})</span></div>
+            {{else if .Status.Configured}}
+              <div class="muted small-text">未绑定，点击右侧即可关联到当前账号</div>
+            {{else}}
+              <div class="muted small-text">未配置凭据 · 回调地址：<code>{{.Status.CallbackPath}}</code></div>
+            {{end}}
+          </div>
+        </div>
+        <div>
+          {{if .Linked}}
+            <form action="/account/oauth/{{.Status.Name}}/unbind" method="post" class="inline-form" data-confirm="确认解除 {{.Status.DisplayName}} 绑定吗？">
+              <button type="submit" class="btn btn-danger btn-xs">解除绑定</button>
+            </form>
+          {{else if .Status.Configured}}
+            <a href="/auth/oauth/{{.Status.Name}}?intent=bind" class="btn btn-primary btn-xs">立即绑定</a>
+          {{else}}
+            <span class="badge badge-lock">待配置环境变量</span>
+          {{end}}
+        </div>
+      </div>
+      {{end}}
+    </div>
+  </div>
+
   <div class="two-col-grid" id="notifications">
     <div class="card">
       <div class="card-head">

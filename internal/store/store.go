@@ -42,6 +42,12 @@ type Store interface {
 	DeleteUserSessions(ctx context.Context, userID int64) error
 	PurgeExpiredSessions(ctx context.Context) (int64, error)
 
+	// External OAuth Identities (GitHub, QQ, WeChat)
+	GetUserByIdentity(ctx context.Context, provider, providerUserID string) (*model.User, error)
+	ListUserIdentities(ctx context.Context, userID int64) ([]model.UserIdentity, error)
+	UpsertUserIdentity(ctx context.Context, id *model.UserIdentity) error
+	DeleteUserIdentity(ctx context.Context, userID int64, provider string) error
+
 	// Categories
 	ListCategories(ctx context.Context) ([]model.Category, error)
 	GetCategoryBySlug(ctx context.Context, slug string) (*model.Category, error)

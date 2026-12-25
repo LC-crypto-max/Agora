@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/LC-crypto-max/agora/internal/oauth"
 	"github.com/LC-crypto-max/agora/internal/plugin"
 	"github.com/LC-crypto-max/agora/internal/realtime"
 	"github.com/LC-crypto-max/agora/internal/search"
@@ -117,6 +118,7 @@ func main() {
 	broker.AttachPostgres(st.Pool())
 	broker.StartPostgresListener(bgCtx, *dsn)
 	opts.Broker = broker
+	opts.OAuth = oauth.FromEnv(os.Getenv)
 
 	auditPlugin := plugin.NewActivityAuditPlugin(60)
 	rateLimitPlugin := plugin.NewRateLimiterPlugin(120, time.Minute)
