@@ -1,0 +1,11 @@
+bin/
+*.exe
+*.test
+*.out
+*.db
+*.db-wal
+*.db-shm
+.idea/
+.vscode/
+tmp/
+.env
