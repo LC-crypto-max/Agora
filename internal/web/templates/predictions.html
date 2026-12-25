@@ -1,0 +1,122 @@
+{{define "content"}}
+{{$d := .Data}}
+{{$u := .CurrentUser}}
+
+<div class="gameplay-page">
+  <section class="hero-banner hero-predictions">
+    <div class="hero-banner-copy">
+      <span class="hero-kicker">COMMUNITY LAB · PREDICTIONS</span>
+      <h1>社区经验预测市场</h1>
+      <p>用社区经验值（XP）为你的技术判断投票：实时概率条与透明奖池，揭晓后按占比自动结算经验。</p>
+    </div>
+    <div class="hero-banner-actions">
+      {{if $u}}
+        <div class="xp-wallet-pill">我的可用经验：<strong>{{$u.XP}} XP</strong></div>
+      {{else}}
+        <a href="/login?next=/predictions" class="btn btn-primary btn-sm">登录后参与押注</a>
+      {{end}}
+    </div>
+  </section>
+
+  {{if $u}}
+  <details class="card create-game-card">
+    <summary>＋ 发起新的社区预测议题</summary>
+    <form action="/predictions" method="post" class="stack-form mt-14">
+      <div class="form-row">
+        <label for="pred-title">预测问题</label>
+        <input id="pred-title" type="text" name="title" required minlength="5" maxlength="160" placeholder="例如：Go 1.28 正式版会不会引入更轻量的泛型方法？">
+      </div>
+      <div class="form-row">
+        <label for="pred-desc">判定口径与背景说明（可选）</label>
+        <textarea id="pred-desc" name="description" rows="2" maxlength="800" placeholder="写明开奖依据与截止时间判断标准…"></textarea>
+      </div>
+      <div class="three-col-grid">
+        <div class="form-row">
+          <label for="pred-yes">看涨（YES）选项文案</label>
+          <input id="pred-yes" type="text" name="yes_label" value="看好 / 会发生" maxlength="40">
+        </div>
+        <div class="form-row">
+          <label for="pred-no">看空（NO）选项文案</label>
+          <input id="pred-no" type="text" name="no_label" value="看空 / 不会发生" maxlength="40">
+        </div>
+        <div class="form-row">
+          <label for="pred-days">开放押注天数</label>
+          <input id="pred-days" type="number" name="days" value="14" min="1" max="180">
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary btn-sm">立即上线预测场</button>
+    </form>
+  </details>
+  {{end}}
+
+  {{if not $d.Predictions}}
+    <div class="card empty-state">
+      <h2>还没有预测议题</h2>
+      <p class="muted">发起社区第一个技术趋势预测吧！</p>
+    </div>
+  {{else}}
+    <div class="prediction-grid">
+      {{range $d.Predictions}}
+      <article class="card prediction-card glass-card" id="pred-{{.ID}}" data-pred-card="{{.ID}}">
+        <div class="pred-top">
+          <span class="badge {{if eq .Status "open"}}badge-solved{{else}}badge-featured{{end}}">
+            {{if eq .Status "open"}}🟢 押注进行中{{else if eq .Status "resolved_yes"}}🏆 已揭晓：YES 胜{{else}}🏆 已揭晓：NO 胜{{end}}
+          </span>
+          <span class="muted small-text">奖池 <strong data-pred-pool>{{.TotalPool}}</strong> XP · <span data-pred-bets>{{.BetCount}}</span> 笔下注</span>
+        </div>
+
+        <h2 class="pred-title">{{.Title}}</h2>
+        {{if .Description}}<p class="muted small-text pred-desc">{{.Description}}</p>{{end}}
+
+        <div class="pred-odds">
+          <div class="odds-side yes">
+            <span>🟢 {{.YesLabel}}</span>
+            <strong data-pred-yes-pct>{{.YesPercent}}%</strong>
+          </div>
+          <div class="odds-side no">
+            <span>🔴 {{.NoLabel}}</span>
+            <strong data-pred-no-pct>{{.NoPercent}}%</strong>
+          </div>
+        </div>
+        <progress class="debate-meter" max="100" value="{{.YesPercent}}" data-pred-meter></progress>
+
+        <div class="pred-meta muted small-text">
+          <span>发起人：<a href="/u/{{.AuthorUsername}}" class="text-link" data-user-card="{{.AuthorUsername}}">{{.AuthorDisplayName}}</a></span>
+          <span>· 截止：{{formatTime .ClosesAt}}</span>
+          {{if or (gt .ViewerYesXP 0) (gt .ViewerNoXP 0)}}
+            <span class="badge badge-cat">你已押注：YES {{.ViewerYesXP}} / NO {{.ViewerNoXP}} XP</span>
+          {{end}}
+        </div>
+
+        {{if and $u (eq .Status "open")}}
+        <div class="pred-bet-panel">
+          <form action="/predictions/{{.ID}}/bet" method="post" class="pred-bet-form" data-ajax-bet>
+            <select name="amount_xp" aria-label="押注 XP 数量">
+              <option value="10">10 XP</option>
+              <option value="30" selected>30 XP</option>
+              <option value="50">50 XP</option>
+              <option value="100">100 XP</option>
+            </select>
+            <button type="submit" name="side" value="yes" class="btn btn-yes btn-xs">押注 YES</button>
+            <button type="submit" name="side" value="no" class="btn btn-no btn-xs">押注 NO</button>
+          </form>
+          {{if $u.IsAdmin}}
+          <div class="pred-admin-resolve">
+            <form action="/predictions/{{.ID}}/resolve" method="post" class="inline-form" data-confirm="确认按 YES 胜出结算并自动发放奖池 XP？">
+              <input type="hidden" name="winner" value="yes">
+              <button type="submit" class="btn btn-ghost btn-xs">结算 YES 胜</button>
+            </form>
+            <form action="/predictions/{{.ID}}/resolve" method="post" class="inline-form" data-confirm="确认按 NO 胜出结算并自动发放奖池 XP？">
+              <input type="hidden" name="winner" value="no">
+              <button type="submit" class="btn btn-ghost btn-xs">结算 NO 胜</button>
+            </form>
+          </div>
+          {{end}}
+        </div>
+        {{end}}
+      </article>
+      {{end}}
+    </div>
+  {{end}}
+</div>
+{{end}}

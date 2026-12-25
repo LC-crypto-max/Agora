@@ -13,6 +13,8 @@ import (
 
 	"github.com/LC-crypto-max/agora/internal/auth"
 	"github.com/LC-crypto-max/agora/internal/model"
+	"github.com/LC-crypto-max/agora/internal/oauth"
+	"github.com/LC-crypto-max/agora/internal/realtime"
 )
 
 type Options struct {
@@ -20,6 +22,8 @@ type Options struct {
 	RegistrationClosed bool
 	Demo               bool
 	Logger             *slog.Logger
+	Broker             *realtime.Broker
+	OAuth              *oauth.Registry
 }
 
 func (s *Server) logger() *slog.Logger {
@@ -78,6 +82,17 @@ func (sr *statusRecorder) Write(b []byte) (int, error) {
 	return n, err
 }
 
+func (sr *statusRecorder) Flush() {
+	if f, ok := sr.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// Unwrap lets http.ResponseController reach the underlying ResponseWriter (needed for SSE deadlines).
+func (sr *statusRecorder) Unwrap() http.ResponseWriter {
+	return sr.ResponseWriter
+}
+
 func newRequestID() string {
 	var buf [8]byte
 	_, _ = rand.Read(buf[:])
@@ -103,7 +118,7 @@ func (s *Server) recoverAndLog(next http.Handler) http.Handler {
 					http.Error(rec, "服务器内部错误", http.StatusInternalServerError)
 				}
 			}
-			if !strings.HasPrefix(r.URL.Path, "/static/") {
+			if !strings.HasPrefix(r.URL.Path, "/static/") && r.URL.Path != "/events/stream" {
 				s.logger().Info("http_request",
 					"request_id", reqID,
 					"method", r.Method,
@@ -128,7 +143,7 @@ func (s *Server) protect(next http.Handler) http.Handler {
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 		if !strings.HasPrefix(r.URL.Path, "/static/") {
 			h.Set("Cache-Control", "no-store")
 		}
@@ -143,7 +158,8 @@ func (s *Server) protect(next http.Handler) http.Handler {
 			}
 			h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 			r.RemoteAddr = client.Unmap().String()
-			if r.Method == http.MethodPost && (len(r.Header.Values("Origin")) != 1 || !strings.EqualFold(r.Header.Get("Origin"), origin)) {
+			isBearerAPI := strings.HasPrefix(r.URL.Path, "/api/v1/") && (r.URL.Path == "/api/v1/auth/login" || strings.HasPrefix(strings.ToLower(r.Header.Get("Authorization")), "bearer "))
+			if r.Method == http.MethodPost && !isBearerAPI && (len(r.Header.Values("Origin")) != 1 || !strings.EqualFold(r.Header.Get("Origin"), origin)) {
 				http.Error(w, "表单来源不匹配，请刷新页面后重新提交", http.StatusForbidden)
 				return
 			}
@@ -158,14 +174,17 @@ func (s *Server) protect(next http.Handler) http.Handler {
 				return
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, maxBody)
-			if err := r.ParseForm(); err != nil {
-				var tooLarge *http.MaxBytesError
-				if errors.As(err, &tooLarge) {
-					http.Error(w, "表单过大", http.StatusRequestEntityTooLarge)
-				} else {
-					http.Error(w, "无效的表单", http.StatusBadRequest)
+			ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
+			if !strings.HasPrefix(ct, "application/json") {
+				if err := r.ParseForm(); err != nil {
+					var tooLarge *http.MaxBytesError
+					if errors.As(err, &tooLarge) {
+						http.Error(w, "表单过大", http.StatusRequestEntityTooLarge)
+					} else {
+						http.Error(w, "无效的表单", http.StatusBadRequest)
+					}
+					return
 				}
-				return
 			}
 		}
 		if len(r.URL.RawQuery) > 8192 || utf8.RuneCountInString(r.URL.Query().Get("q")) > 200 {
@@ -174,4 +193,11 @@ func (s *Server) protect(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func wantsJSON(r *http.Request) bool {
+	if strings.EqualFold(r.Header.Get("X-Requested-With"), "fetch") {
+		return true
+	}
+	return strings.Contains(strings.ToLower(r.Header.Get("Accept")), "application/json")
 }

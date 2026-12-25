@@ -1,0 +1,11 @@
+.git
+.github
+.env
+db-credentials.txt
+docs/media/
+docs/promo/
+clients/
+*.exe
+*.out
+*.log
+pgdata/
