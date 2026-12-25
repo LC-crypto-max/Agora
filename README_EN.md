@@ -2,8 +2,8 @@
 
 # Agora
 
-**A 15 MB Single-Binary Go Community & Knowledge Forum Engine**  
-Combining fast threaded discussions, clean long-form blogging, structured debates, and an Obsidian-ready `[[wikilink]]` knowledge graph.
+**A Lightweight, Opinionated Go Community & Knowledge Forum Engine**  
+~15 MB Single Binary · PostgreSQL + Optional 128 MB Redis · Threaded Floors · `[[Wikilinks]]` Graph · 1-Click Obsidian Export
 
 [简体中文](README.md) · [English](README_EN.md)
 
@@ -16,32 +16,41 @@ Combining fast threaded discussions, clean long-form blogging, structured debate
 
 <img src="docs/media/agora-preview.gif" alt="Agora Preview" width="880" />
 
-<sub>📺 Full 1080p promo video: <a href="docs/promo/agora-promo.mp4"><code>docs/promo/agora-promo.mp4</code></a></sub>
+<sub>Full 1080p demo video: <a href="docs/promo/agora-promo.mp4"><code>docs/promo/agora-promo.mp4</code></a></sub>
 
 </div>
 
 ---
 
-## Why Agora?
+## Engineering Decisions & Trade-offs
 
-Self-hosted forum software usually forces a painful trade-off: legacy PHP stacks that struggle with modern real-time UX, or heavyweight containers like Discourse that require 2–4 GB RAM out of the box.
+Self-hosted forum software often falls into two extremes: legacy PHP stacks with dated interaction models, or heavy containers like Discourse that demand 2–4 GB RAM before the first post is written. Agora was shaped around four deliberate engineering choices:
 
-**Agora ships as a single ~15 MB Go binary** backed by PostgreSQL and an optional 128 MB Redis cache—giving small teams, open-source projects, and homelabs sub-5 ms cached reads, real-time SSE interactivity, and zero vendor lock-in.
-
-| Capability | **Agora (Go)** | Discourse (Ruby) | Flarum (PHP) |
-| --- | --- | --- | --- |
-| **Runtime Footprint** | **~15 MB binary / ~40 MB idle RAM** | 2–4 GB RAM recommended | PHP-FPM + Nginx + Composer |
-| **Optional Redis Acceleration** | Singleflight cache + write-behind view buffering (~4.8 ms cached reads) | Mandatory Redis + Sidekiq | Via extensions |
-| **Multi-Modal Posts** | Discussions, Markdown Blogs (TOC/Series), XP Bounty Q&A, **Pro/Con Debates** | Plugins required | Plugins required |
-| **Bidirectional `[[Wikilinks]]` & `/graph`** | **Built-in interactive knowledge graph** | No | No |
-| **1-Click Obsidian Vault Export** | **Built-in** (`.md` per post & full `.zip` vault with `.obsidian/graph.json`) | No | No |
-| **Paragraph Marginalia & Peek Drawer** | **Built-in** (Medium-style side notes + slide-over preview) | No | No |
-| **Security Posture** | Strict zero-`'unsafe-inline'` CSP (CI-tested), same-origin proxy guard | Strong | Good |
-| **Multi-Platform & OAuth2** | Web + PWA/Capacitor + **7 MB Windows WebView2 Desktop** + GitHub/QQ/WeChat OAuth2 | Web / App | Web |
+1. **Subtractive, Reader-First UI**: Instead of exposing search internals or cramming every feature onto the homepage, navigation stays strictly single-row, secondary labs live quietly in the "More" menu and sidebar, and search uses plain human labels while moving ranking internals to [docs/TECHNICAL_APPENDIX.md](docs/TECHNICAL_APPENDIX.md).
+2. **Search Without Elasticsearch Overhead**: For communities under ~100k posts, running a dedicated ES cluster consumes gigabytes of RAM and introduces sync lag. Agora combines PostgreSQL recall (`tsvector` GIN + `pg_trgm`) with an in-process Go multi-field BM25F ranker—instant indexing, zero extra search infrastructure, and a clean `search.Ranker` interface if you ever outgrow it.
+3. **Optional 128 MB Redis for Hot Reads & Async Peak Shaving**: Go handles high connection concurrency easily; the real bottleneck is PostgreSQL hot reads and row-lock contention from per-view `UPDATE posts SET view_count = view_count + 1`. Setting `REDIS_URL` wraps `store.Store` in a fail-open cache decorator with:
+   - `singleflight` stampede protection + O(1) epoch-versioned feed invalidation (~4.8 ms cached homepage reads);
+   - write-behind view buffering in Redis Hash, flushed every 10s via a single batched `UNNEST` SQL statement;
+   - atomic Lua rate limiting that fails open to local memory if Redis is unreachable.
+4. **Long-Term Knowledge Retention Without Lock-In**: Supports discussions (floor numbers, two-level nested replies, OP-only filter, quote-to-reply), Markdown blog articles (TOC, series, RSS), XP-bounty Q&A, structured pro/con debates, paragraph marginalia, bidirectional `[[wikilinks]]` rendered at `/graph`, and 1-click export to individual `.md` files or a full Obsidian Vault (`.zip` with `.obsidian/graph.json`).
 
 ---
 
-## 30-Second Quick Try
+## Comparison
+
+| Dimension | **Agora (Go)** | Discourse (Ruby) | Flarum (PHP) |
+| --- | --- | --- | --- |
+| **Footprint** | **~15 MB binary / ~40 MB idle RAM** | 2–4 GB RAM recommended | PHP-FPM + Nginx + Composer |
+| **Caching & Peak Shaving** | Optional **128 MB Redis** (`singleflight` + batched view flush) | Mandatory Redis + Sidekiq | Via extensions |
+| **Multi-Modal Content** | Discussions, Markdown Blogs, Bounty Q&A, **Pro/Con Debates** | Plugins required | Plugins required |
+| **Wikilinks Graph & Obsidian Export** | **Built-in `/graph` + `.zip` vault export** | No | No |
+| **Paragraph Marginalia & Peek Drawer** | **Built-in** | No | No |
+| **Security Posture** | Strict zero-`'unsafe-inline'` CSP (CI-tested), same-origin proxy guard | Strong | Good |
+| **Clients & Auth** | Web + PWA/Capacitor + **7 MB Windows WebView2 Desktop** + GitHub/QQ/WeChat OAuth2 | Web / App | Web |
+
+---
+
+## 30-Second Local Try
 
 ```bash
 git clone https://github.com/LC-crypto-max/Agora.git
@@ -55,7 +64,7 @@ Windows PowerShell:
 powershell -ExecutionPolicy Bypass -File .\scripts\try-agora.ps1
 ```
 
-Or standard Docker Compose (PostgreSQL + 128 MB `redis:7-alpine` + Agora):
+Or Docker Compose directly:
 
 ```bash
 cp deploy/docker.env.example .env
@@ -64,22 +73,8 @@ docker compose up -d --build
 
 Open `http://127.0.0.1:8080/` (local demo accounts when seeded: `admin` / `Admin1234!` or `linus_gopher` / `Member1234!`).
 
----
+## Docs & License
 
-## Key Highlights
-
-1. **Four Native Content Modes**: Fast two-level threaded discussions (floor numbers, OP-only filter, quote-to-reply), long-form GFM Markdown blog articles (auto-TOC, series, RSS), XP-staked Q&A bounties, and Kialo-style pro/con debate arenas with a live stance balance meter.
-2. **Knowledge Graph + Zero-Lock-In Obsidian Export**: Link posts with `[[#ID]]` or `[[Keyword]]`, browse backlinks and the interactive `/graph`, and export any post (`GET /posts/{id}/export.md`) or the entire community (`GET /api/v1/export/vault.zip`) directly into Obsidian.
-3. **High-Concurrency Lightweight Architecture**: Pure Go `net/http` + `html/template` + `embed.FS` + PostgreSQL (`tsvector` + `pg_trgm` recall + pluggable Go BM25F ranker). Set `REDIS_URL` to enable fail-open caching with `singleflight` stampede protection, batched view-count flushing, and atomic Lua rate limiting.
-4. **Real-Time UX Without Heavy JS Frameworks**: Server-rendered HTML with progressive enhancement, SSE live replies/notifications/co-reading presence, slide-over Peek Drawer, optional live lounge & danmaku, `Ctrl+K` command palette, and light/dark themes.
-5. **Multi-Platform & Multi-Account Auth**: Linux Docker deployment, installable PWA + Capacitor mobile wrapper (`clients/mobile-capacitor`), pure-Go Windows WebView2 native desktop app (`clients/windows-desktop`), and GitHub / QQ / WeChat OAuth2 login & account binding.
-
-## Deep Dive & Docs
-
-- Architecture, Search/Ranking Algorithms & Redis Internals: [docs/TECHNICAL_APPENDIX.md](docs/TECHNICAL_APPENDIX.md)
+- Search, Ranking, Redis & Security Architecture: [docs/TECHNICAL_APPENDIX.md](docs/TECHNICAL_APPENDIX.md)
 - Production Linux Deployment (Caddy HTTPS + systemd + Backups): [deploy/DEPLOY.md](deploy/DEPLOY.md)
-- Launch & Promo Kit: [docs/PROMO_KIT.md](docs/PROMO_KIT.md)
-
-## License
-
-[MIT](LICENSE)
+- License: [MIT](LICENSE)

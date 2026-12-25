@@ -36,7 +36,7 @@
       <progress id="checkin-xp-meter" class="score-meter" max="100" value="{{$lv.ProgressPct}}"></progress>
       <form action="/checkin" method="post" data-ajax-checkin>
         <button type="submit" id="checkin-submit-btn" class="btn {{if $checked}}btn-ghost{{else}}btn-primary{{end}} btn-sm full-width" {{if $checked}}disabled{{end}}>
-          {{if $checked}}✓ 今日已签到{{else}}✨ 每日签到领经验{{end}}
+          {{if $checked}}今日已签到{{else}}每日签到 (+XP){{end}}
         </button>
       </form>
     </section>
@@ -74,7 +74,7 @@
 
     {{if $d.HotTags}}
     <section class="card tag-cloud-panel">
-      <h2>热门标签星云</h2>
+      <h2>热门标签</h2>
       <div class="tag-cloud">
         {{range $d.HotTags}}
           <a href="{{$d.Link "tag" .Tag}}" class="tag-bubble tag-sz-{{.Size}}"><span>#{{.Tag}}</span><em class="tag-cnt">{{.Count}}</em></a>
@@ -115,15 +115,15 @@
       <div class="bento-tile bento-spotlight glass-card">
         <div class="bento-kicker">
           <span class="pulse-dot"></span>
-          <span>🔥 今日焦点 · {{postTypeLabel $d.SpotlightPost.PostType}}</span>
-          {{if $d.SpotlightPost.IsFeatured}}<span class="badge badge-featured">💎 精品</span>{{end}}
+          <span>今日焦点 · {{postTypeLabel $d.SpotlightPost.PostType}}</span>
+          {{if $d.SpotlightPost.IsFeatured}}<span class="badge badge-featured">精品</span>{{end}}
         </div>
         <h2 class="bento-title"><a href="/posts/{{$d.SpotlightPost.ID}}">{{$d.SpotlightPost.Title}}</a></h2>
         <p class="bento-excerpt">{{excerpt $d.SpotlightPost.Body 110}}</p>
         <div class="bento-actions">
-          <a href="/posts/{{$d.SpotlightPost.ID}}" class="btn btn-primary btn-xs">进入现场 →</a>
-          <button type="button" class="btn btn-ghost btn-xs" data-peek-post="{{$d.SpotlightPost.ID}}">👁 悬浮速览</button>
-          <span class="muted small-text">▲ {{$d.SpotlightPost.LikeCount}} · 💬 {{$d.SpotlightPost.CommentCount}}</span>
+          <a href="/posts/{{$d.SpotlightPost.ID}}" class="btn btn-primary btn-xs">阅读全文 →</a>
+          <button type="button" class="btn btn-ghost btn-xs" data-peek-post="{{$d.SpotlightPost.ID}}">悬浮速览</button>
+          <span class="muted small-text">▲ {{$d.SpotlightPost.LikeCount}} · {{$d.SpotlightPost.CommentCount}} 回复</span>
         </div>
       </div>
       {{end}}
@@ -151,12 +151,12 @@
     <div class="feed-heading">
       <h1>
         {{if $d.Category}}{{$d.Category.Name}}
-        {{else if $f.Featured}}💎 精品推荐区
-        {{else if eq $f.PostType "article"}}📖 专栏博客
-        {{else if eq $f.PostType "question"}}❓ 技术问答
-        {{else if eq $f.PostType "debate"}}⚖️ 正反辩论台
-        {{else if $f.FollowingOnly}}❤️ 我的关注动态
-        {{else if $f.BookmarkedOnly}}⭐ 我的收藏夹
+        {{else if $f.Featured}}精品内容
+        {{else if eq $f.PostType "article"}}专栏博客
+        {{else if eq $f.PostType "question"}}技术问答
+        {{else if eq $f.PostType "debate"}}正反辩论台
+        {{else if $f.FollowingOnly}}我的关注
+        {{else if $f.BookmarkedOnly}}我的收藏
         {{else}}全部讨论{{end}}
       </h1>
       <span class="muted small-text">{{$d.Total}} 篇内容</span>
@@ -171,29 +171,29 @@
 
     <div class="mode-pills" aria-label="内容类型筛选">
       <a href="{{$d.Link "type" ""}}" class="mode-pill {{if and (not $f.PostType) (not $f.Featured) (not $f.FollowingOnly) (not $f.BookmarkedOnly)}}active{{end}}">全部</a>
-      <a href="{{$d.Link "type" "discussion"}}" class="mode-pill {{if eq $f.PostType "discussion"}}active{{end}}">💬 讨论</a>
-      <a href="{{$d.Link "type" "article"}}" class="mode-pill {{if eq $f.PostType "article"}}active{{end}}">📖 专栏文章</a>
-      <a href="{{$d.Link "type" "debate"}}" class="mode-pill {{if eq $f.PostType "debate"}}active{{end}}">⚖️ 辩论台</a>
-      <a href="{{$d.Link "type" "question"}}" class="mode-pill {{if eq $f.PostType "question"}}active{{end}}">❓ 问答</a>
-      <a href="{{if $f.Featured}}{{$d.Link "featured" ""}}{{else}}{{$d.Link "featured" "1"}}{{end}}" class="mode-pill {{if $f.Featured}}active{{end}}">💎 精品</a>
+      <a href="{{$d.Link "type" "discussion"}}" class="mode-pill {{if eq $f.PostType "discussion"}}active{{end}}">讨论</a>
+      <a href="{{$d.Link "type" "article"}}" class="mode-pill {{if eq $f.PostType "article"}}active{{end}}">专栏文章</a>
+      <a href="{{$d.Link "type" "debate"}}" class="mode-pill {{if eq $f.PostType "debate"}}active{{end}}">辩论台</a>
+      <a href="{{$d.Link "type" "question"}}" class="mode-pill {{if eq $f.PostType "question"}}active{{end}}">问答</a>
+      <a href="{{if $f.Featured}}{{$d.Link "featured" ""}}{{else}}{{$d.Link "featured" "1"}}{{end}}" class="mode-pill {{if $f.Featured}}active{{end}}">精品</a>
       {{if $u}}
-        <a href="{{if $f.FollowingOnly}}{{$d.Link "following" ""}}{{else}}{{$d.Link "following" "1"}}{{end}}" class="mode-pill {{if $f.FollowingOnly}}active{{end}}">❤️ 关注</a>
-        <a href="{{if $f.BookmarkedOnly}}{{$d.Link "bookmarked" ""}}{{else}}{{$d.Link "bookmarked" "1"}}{{end}}" class="mode-pill {{if $f.BookmarkedOnly}}active{{end}}">⭐ 收藏</a>
+        <a href="{{if $f.FollowingOnly}}{{$d.Link "following" ""}}{{else}}{{$d.Link "following" "1"}}{{end}}" class="mode-pill {{if $f.FollowingOnly}}active{{end}}">关注</a>
+        <a href="{{if $f.BookmarkedOnly}}{{$d.Link "bookmarked" ""}}{{else}}{{$d.Link "bookmarked" "1"}}{{end}}" class="mode-pill {{if $f.BookmarkedOnly}}active{{end}}">收藏</a>
       {{end}}
     </div>
 
     <div class="feed-toolbar">
       <nav class="sort-tabs" aria-label="主题排序">
-        <a href="{{$d.Link "sort" "recommend"}}" class="tab" {{if eq $f.Sort "recommend"}}aria-current="page"{{end}}>✨ 智能推荐</a>
+        <a href="{{$d.Link "sort" "recommend"}}" class="tab" {{if eq $f.Sort "recommend"}}aria-current="page"{{end}}>推荐</a>
         <a href="{{$d.Link "sort" "active"}}" class="tab" {{if eq $f.Sort "active"}}aria-current="page"{{end}}>最近活跃</a>
         <a href="{{$d.Link "sort" "latest"}}" class="tab" {{if eq $f.Sort "latest"}}aria-current="page"{{end}}>最新发布</a>
-        <a href="{{$d.Link "sort" "hot"}}" class="tab" {{if eq $f.Sort "hot"}}aria-current="page"{{end}}>🔥 热门讨论</a>
+        <a href="{{$d.Link "sort" "hot"}}" class="tab" {{if eq $f.Sort "hot"}}aria-current="page"{{end}}>热门</a>
       </nav>
       <div class="toolbar-right">
         <div class="layout-switcher" aria-label="切换浏览视图" data-layout-switcher>
-          <button type="button" class="layout-btn active" data-feed-layout="list" title="经典列表视图">☰</button>
-          <button type="button" class="layout-btn" data-feed-layout="grid" title="Bento 双列卡片视图">⊞</button>
-          <button type="button" class="layout-btn" data-feed-layout="compact" title="极客紧凑视图">≡</button>
+          <button type="button" class="layout-btn active" data-feed-layout="list" title="列表视图">☰</button>
+          <button type="button" class="layout-btn" data-feed-layout="grid" title="双列卡片视图">⊞</button>
+          <button type="button" class="layout-btn" data-feed-layout="compact" title="紧凑视图">≡</button>
         </div>
         {{if $f.Unanswered}}
           <a class="reply-toggle active" href="{{$d.Link "unanswered" ""}}" aria-label="取消暂无回复筛选">暂无回复 ×</a>
@@ -259,7 +259,7 @@
               {{else}}
                 <span>· ▲ {{.LikeCount}} 赞</span>
               {{end}}
-              <button type="button" class="peek-trigger-btn" data-peek-post="{{.ID}}" title="右侧悬浮窗快速预览正文与评论">👁 速览</button>
+              <button type="button" class="peek-trigger-btn" data-peek-post="{{.ID}}" title="右侧悬浮窗快速预览正文与评论">速览</button>
               <span>· {{.ViewCount}} 浏览</span>
               {{if eq .PostType "article"}}<span>· 约 {{readMinutes .Body}} 分钟</span>{{end}}
             </div>
