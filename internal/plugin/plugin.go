@@ -113,7 +113,7 @@ func NewActivityAuditPlugin(capacity int) *ActivityAuditPlugin {
 func (p *ActivityAuditPlugin) Name() string        { return "activity-audit" }
 func (p *ActivityAuditPlugin) HasMiddleware() bool { return false }
 func (p *ActivityAuditPlugin) Description() string {
-	return "监听注册、登录、发帖、评论、点赞与搜索事件，并在 /playground 展示实时试验场事件流"
+	return "监听注册、登录、发帖、评论、点赞与搜索事件，并在 /playground 展示最近的社区活动"
 }
 
 func (p *ActivityAuditPlugin) OnEvent(_ context.Context, evt Event) {
