@@ -1,149 +1,157 @@
+<div align="center">
+
 # Agora
+
+**15 MB 单二进制 Go 开源知识社区引擎**  
+把**贴吧楼中楼的烟火气**、**专栏博客的精致排版**与 **Obsidian 风格双链知识图谱**装进一台轻量服务器。
+
+[简体中文](README.md) · [English](README_EN.md)
 
 [![CI](https://github.com/LC-crypto-max/Agora/actions/workflows/ci.yml/badge.svg)](https://github.com/LC-crypto-max/Agora/actions/workflows/ci.yml)
 [![Go Version](https://img.shields.io/github/go-mod/go-version/LC-crypto-max/Agora)](go.mod)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/LC-crypto-max/Agora?include_prereleases)](https://github.com/LC-crypto-max/Agora/releases)
 
-**Agora 是一款可自托管的开源知识社区与专栏博客引擎**，融合国内贴吧的高频互动、Discourse / Flarum 的流畅阅读体验以及双链知识图谱的长期沉淀能力。
+[30 秒一键试玩](#30-秒一键试玩) · [为什么选 Agora](#为什么选择-agora与主流开源论坛对比) · [实机预览](#界面与实机预览) · [多端与 OAuth2](#多端入口与多账号登录) · [技术原理附录](docs/TECHNICAL_APPENDIX.md) · [宣发物料包](docs/PROMO_KIT.md)
 
-后端基于 Go 标准库与 PostgreSQL，所有页面模板与静态资源打包进单个二进制文件；既可一台 Linux 服务器通过 Docker 一键上线，也提供移动端与 Windows 原生桌面客户端入口。
+<br/>
 
-[核心亮点](#核心功能) · [快速启动](#本地快速启动) · [Linux Docker 部署](#docker-一键部署推荐) · [多端与 OAuth2 登录](#多端入口与多账号登录) · [技术原理附录](docs/TECHNICAL_APPENDIX.md)
+<img src="docs/media/agora-preview.gif" alt="Agora 动态预览" width="880" />
 
----
+<sub>📺 完整 1080p 宣传视频见 <a href="docs/promo/agora-promo.mp4"><code>docs/promo/agora-promo.mp4</code></a></sub>
 
-## 核心功能
-
-### 1. 多形态社区内容：讨论帖 × 专栏博客 × 悬赏问答 × 正反辩论台
-- **同一平台覆盖 4 种内容形态**：轻量「💬 讨论帖」、长文「📖 专栏博客」（自动目录 TOC、连载系列、预计阅读时长、RSS `/feed.xml`）、带经验质押的「❓ 悬赏问答」（采纳最佳答案自动结算 XP）以及结构化「⚖️ 正反辩论台」（正方/反方/中立立场交锋与势能天平）。
-- 内置安全 GFM Markdown 渲染引擎，支持分屏实时预览、代码块一键复制、草稿本地保存与正文编辑修订历史。
-
-### 2. 贴吧级高频互动与沉浸阅读
-- **楼中楼讨论体验**：连续楼层号（`#2楼`、`#3楼`）、两层楼中楼（`回复 @某人`）、一键「只看楼主」、划词引用回复与可最小化悬浮编辑器。
-- **高效信息消费**：右侧「悬浮速览窗」免跳转快读帖子正文与热评、Medium 风格段落级边注（Marginalia）、右侧阅读进度时间轴、无刷新点赞与多维 Emoji 表态（👍 🔥 💡 🎉 👀）。
-
-### 3. 双向链接 `[[双链]]` 与社区知识图谱（`/graph`）
-- 在任意帖子或专栏中使用 `[[#帖子ID]]` 或 `[[标题关键词]]` 建立语义双向链接，详情页自动汇总「反向引用」列表。
-- 访问 `/graph` 即可在交互式知识星系图谱中按双链、专栏与标签探索社区沉淀的知识脉络，避免优质内容沉底。
-
-### 4. 活跃激励、实时互动与社区治理
-- **签到成长体系**：每日签到与连签加成、12 级经验称号（`Lv.1`–`Lv.12`）、信任等级（`TL0`–`TL3`）、侧栏活跃榜、作者悬停名片与动态成就勋章。
-- **实时社区体验**：新回复与站内通知实时推送、右下角「实时广场」轻聊天与可选飘屏弹幕、全站 `Ctrl+K` 命令面板与快捷键导航（按 `?` 查看）。
-- **直觉化站内搜索与推荐**：支持中英文混合检索标题、正文、标签与回复，提供「综合推荐」「精准匹配」「最新发布/活跃」三种直观排序；首页提供智能推荐、热门讨论与最近活跃视图。
-- **完善治理工具**：管理员可置顶、加精、锁定主题、管理用户角色与停用账号、处理举报队列并审阅持久化治理日志。
-
-> 除上述核心能力外，Agora 也在社区实验室（通过 `Ctrl+K` 命令面板或页脚进入）提供了「经验预测市场（`/predictions`）」与「时光胶囊馆（`/capsules`）」等可选趣味玩法。
+</div>
 
 ---
 
-## 多端入口与多账号登录
+## 为什么选择 Agora？（与主流开源论坛对比）
 
-- **多账号 OAuth2 登录与绑定**：支持 **GitHub**、**QQ 互联**、**微信扫码（网站应用）** 一键登录，并可在个人中心（`/account`）自由绑定或解绑多个第三方账号（环境变量按需开启，参见 [deploy/docker.env.example](deploy/docker.env.example)）。
-- **移动端体验（PWA + Capacitor）**：内置 `/manifest.webmanifest`、`/sw.js`、移动端原生感底部导航与 Bearer Token REST API，支持手机浏览器直接添加到桌面，也提供 [clients/mobile-capacitor/](clients/mobile-capacitor/README.md) 打包 Android / iOS 应用。
-- **Windows 原生桌面客户端**：提供 [clients/windows-desktop/](clients/windows-desktop/README.md) 纯 Go + WebView2 轻量桌面客户端（零 Electron / Node 依赖），开箱连接自建 Agora 站点。
+传统开源论坛往往走向两个极端：要么架构老旧（同步阻塞、难做实时交互），要么体量庞大（动辄 2–4 GB 内存起步、强绑定复杂组件、二开成本高）。**Agora 用单二进制 Go + PostgreSQL + 可选 128 MB Redis，提供「小服务器就能扛住高并发」的现代知识社区体验：**
+
+| 对比维度 | **Agora (Go)** | Discourse (Ruby) | Flarum (PHP) | 传统论坛 (Discuz! 等) |
+| --- | --- | --- | --- | --- |
+| **部署体积与空载内存** | **~15 MB 单二进制 / 30–50 MB 内存** | 重型容器 / 官方建议 2–4 GB 起 | PHP-FPM + Nginx + Composer | PHP + 多扩展，运维偏重 |
+| **高并发加速** | 原生 Goroutine + 可选 **128 MB Redis**（热点 **~4.8 ms** / 浏览量批量落库） | 强制绑定 Redis + Sidekiq | 依赖外部缓存插件 | 依赖外挂缓存与静态化 |
+| **贴吧楼中楼 & 只看楼主** | **原生内置**（连续楼层、两层楼中楼、只看楼主、划词引用） | 扁平流（无经典楼中楼） | 扁平流 | 有，但交互体验偏旧 |
+| **专栏博客 & 段落批注** | **原生内置**（TOC 目录、连载系列、Medium 风格段落边注） | 需插件拼装 | 需插件拼装 | 无 |
+| **双向链接 `[[双链]]` & 图谱** | **原生内置 `/graph` 交互式知识星系** | 无 | 无 | 无 |
+| **Obsidian 知识库一键导出** | **原生内置**（单帖 `.md` + 全站 `.zip` Vault 含 `.obsidian/graph.json`） | 无 | 无 | 无 |
+| **Kialo 风格正反辩论台** | **原生内置**（正反阵营势能天平 + 阵营筛选） | 无 | 无 | 需插件 |
+| **实时互动（SSE + 弹幕）** | **原生内置**（同屏共读、实时通知、广场聊天与轻弹幕） | 依赖 MessageBus | 依赖 Pusher/第三方 | 轮询为主 |
+| **多端与本土账号生态** | Web + **PWA/Capacitor 移动端** + **7 MB Windows 原生桌面端** + **GitHub/QQ/微信登录** | Web / App | Web | Web |
 
 ---
 
-## Docker 一键部署（推荐）
+## 界面与实机预览
 
-项目根目录已提供多阶段精简 [Dockerfile](Dockerfile) 与 [docker-compose.yml](docker-compose.yml)（内置 PostgreSQL + 轻量 128MB `redis:7-alpine` 缓存加速与健康检查）：
+| 温暖编辑风首页 & Bento 看板 | 右侧免跳转「悬浮速览窗」 |
+| :---: | :---: |
+| <img src="docs/media/01-home-light.png" alt="首页浅色模式" width="440" /> | <img src="docs/media/02-peek-drawer.png" alt="悬浮速览窗" width="440" /> |
+| **双向链接 `[[双链]]` 知识图谱 & Obsidian 导出** | **Kialo 风格正反辩论台 & 段落边注** |
+| <img src="docs/media/03-knowledge-graph.png" alt="社区知识图谱" width="440" /> | <img src="docs/media/04-debate-arena.png" alt="正反辩论台" width="440" /> |
+| **直觉化站内搜索（零 ES 依赖）** | **丝滑深色模式 & 顶栏「更多」实验室菜单** |
+| <img src="docs/media/05-search-clean.png" alt="站内搜索" width="440" /> | <img src="docs/media/06-dark-mode-more.png" alt="深色模式" width="440" /> |
+
+---
+
+## 30 秒一键试玩
+
+无需手动配置数据库或环境变量，一键拉起 **PostgreSQL + Redis (128 MB) + Agora** 并自动填充演示帖子、双链图谱与辩论台：
+
+### Linux / macOS / WSL2
 
 ```bash
-# 1. 复制并按需编辑环境变量（数据库密码、公网域名及可选的 GitHub/QQ/微信 OAuth2 凭据）
-cp deploy/docker.env.example .env
+git clone https://github.com/LC-crypto-max/Agora.git
+cd Agora
+bash scripts/try-agora.sh
+```
 
-# 2. 构建并后台启动 Agora + PostgreSQL
+### Windows（PowerShell）
+
+```powershell
+git clone https://github.com/LC-crypto-max/Agora.git
+cd Agora
+powershell -ExecutionPolicy Bypass -File .\scripts\try-agora.ps1
+```
+
+### 或直接使用 Docker Compose
+
+```bash
+cp deploy/docker.env.example .env
 docker compose up -d --build
 ```
 
-启动后默认监听 `http://127.0.0.1:8080`。如需配置 Caddy 自动 HTTPS、systemd 加固服务与自动定时备份，请查看完整运维手册：[deploy/DEPLOY.md](deploy/DEPLOY.md)。
+启动后访问 `http://127.0.0.1:8080/`（本地试玩演示账号：`admin` / `Admin1234!` 或 `linus_gopher` / `Member1234!`）。
 
 ---
 
-## 本地快速启动
+## 五大核心亮点
 
-本地源码运行需要 Go 1.24+（见 `go.mod`）和 PostgreSQL 16+：
+### 1. 多形态社区内容：讨论帖 × 专栏博客 × 悬赏问答 × 正反辩论台
+- 同一平台无缝切换 4 种内容形态：**讨论帖**、带 TOC 目录与连载系列的 **Markdown 专栏博客**、带经验质押的 **悬赏问答**（采纳最佳答案自动结算 XP）以及 Kialo 风格 **正反辩论台**（阵营立场 + 实时势能天平）。
+- 内置安全 GFM Markdown 渲染器、分屏预览、草稿自动保存、代码块一键复制与正文修订历史。
 
-### Windows 本地运行
+### 2. 贴吧级高频互动 × 零打断沉浸阅读
+- **经典贴吧体验**：连续楼层号（`#2楼`、`#3楼`）、两层楼中楼（`回复 @某人`）、一键「只看楼主」、划词引用回复、可最小化悬浮编辑器。
+- **高效信息消费**：点击「悬浮速览」在右侧滑出抽屉直接快读正文与热评；Medium 风格段落边注（Marginalia）让读者针对任意一句话展开讨论而不污染底部楼层。
+
+### 3. 双向链接 `[[双链]]`、知识图谱与 Obsidian 一键带走
+- 在任意帖子中使用 `[[#帖子ID]]` 或 `[[标题关键词]]` 建立语义双链，自动生成「反向引用」面板与 `/graph` 交互式知识星系图谱。
+- **数据主权零锁定**：任意帖子支持一键 `导出 .md`（含 YAML Frontmatter 与回复精选）；图谱页支持一键 **`导出 Obsidian Vault (.zip)`**（自动把 `[[#ID]]` 转为 Obsidian 双链并附带 `.obsidian/graph.json`，解压即用）。
+
+### 4. 轻量高并发架构 + 实时社区体验
+- **可选 128 MB Redis 缓存加速**：配置 `REDIS_URL` 后自动开启热点缓存、`singleflight` 防击穿、浏览量批量异步落库（彻底消除热点帖数据库行锁）与分布式 Lua 限流；未配置或 Redis 断连时自动无感降级为纯 PostgreSQL 运行。
+- **零 ES 依赖站内搜索**：中英文混合检索标题、正文、标签与回复，提供「综合推荐 / 精准匹配 / 最新发布」三种直观排序。
+- **实时与成长体系**：SSE 实时新回复推送、同屏共读计数、右下角实时广场轻聊天与可选飘屏弹幕；每日签到、12 级经验称号、信任等级（`TL0`–`TL3`）与管理员治理审计队列；社区实验室另附「经验预测市场」与「时光胶囊馆」。
+
+### 5. 多端入口与多账号 OAuth2 登录
+- **多账号登录与绑定**：原生支持 **GitHub**、**QQ 互联**、**微信扫码（网站应用）** 一键登录，并在 `/account` 支持多第三方账号自由绑定与解绑（按需填写环境变量即可开启，见 [deploy/docker.env.example](deploy/docker.env.example)）。
+- **多端直达**：
+  - **Linux Docker 服务端**：多阶段极简镜像 + Caddy 自动 HTTPS 运维手册（[deploy/DEPLOY.md](deploy/DEPLOY.md)）；
+  - **移动端入口**：内置 PWA（`/manifest.webmanifest`、`/sw.js`、底部原生 Tab 栏）与 [clients/mobile-capacitor/](clients/mobile-capacitor/README.md) Android/iOS 打包工程；
+  - **Windows 原生桌面端**：[clients/windows-desktop/](clients/windows-desktop/README.md) 纯 Go + WebView2 轻量客户端（~7 MB，零 Electron / Node 依赖）。
+
+---
+
+## 本地源码运行（无需 Docker）
+
+需要 Go 1.24+ 与 PostgreSQL 16+：
 
 ```powershell
-# 1. 初始化并启动项目独立本地 PostgreSQL（凭据写入被 .gitignore 忽略的 .env）
+# Windows：初始化并启动项目独立本地 PostgreSQL，然后以本地演示模式运行
 powershell -ExecutionPolicy Bypass -File .\scripts\local-pg.ps1 -Action init
 powershell -ExecutionPolicy Bypass -File .\scripts\local-pg.ps1 -Action start
-
-# 2. 本地演示模式启动（仅在本地显式传入 -seed 时写入演示数据）
 go run . -seed
 ```
 
-### Linux / macOS 本地运行
-
 ```bash
+# Linux / macOS
 export DATABASE_URL="postgres://agora:<password>@127.0.0.1:5432/agora?sslmode=disable"
 go run . -seed
 ```
 
-访问 `http://127.0.0.1:8080/`。本地演示账号（仅 `AGORA_ENV=local` 且 `-seed` 下写入）：
-- 管理员：`admin` / `Admin1234!`
-- 普通成员：`linus_gopher` / `Member1234!`
-
 ---
 
-## 技术原理与开发者附录
+## 文档、技术附录与推广物料
 
-如果你希望深入了解 Agora 的底层工程细节，请直接阅读 **[技术原理附录（docs/TECHNICAL_APPENDIX.md）](docs/TECHNICAL_APPENDIX.md)**，其中涵盖：
-
-- **站内搜索架构**：PostgreSQL `tsvector` GIN + `pg_trgm` 召回、中英文 Bigram 分词、多字段 BM25F 权重与 `/api/v1/search` 评分拆解接口；
-- **轻量 Redis 高并发加速**：可选 `REDIS_URL` 开启热点缓存 + `singleflight` 防击穿、浏览量批量异步落库与分布式原子限流（Redis 不可用时自动无感降级）；
-- **推荐与热度算法**：Hacker News Gravity 时间衰减、Wilson Score 置信分与个性化推荐加权；
-- **实时架构**：PostgreSQL `LISTEN/NOTIFY` + Go SSE 广播 Hub 与零内联样式弹幕；
-- **安全基线与扩展点**：零 `'unsafe-inline'` 严格 CSP、单机同域反代校验、OAuth2 防 CSRF 状态机制，以及 `Store` / `Ranker` / `Plugin` / `OAuth Provider` 扩展开发接口。
+- **[技术原理附录（docs/TECHNICAL_APPENDIX.md）](docs/TECHNICAL_APPENDIX.md)**：PostgreSQL + Go BM25F 多字段搜索、HN Gravity / Wilson 推荐算法、Redis `singleflight` 与浏览量写回缓冲、SSE + `LISTEN/NOTIFY` 实时广播、零内联严格 CSP 安全基线及扩展接口。
+- **[全渠道宣发与推广物料包（docs/PROMO_KIT.md）](docs/PROMO_KIT.md)**：面向 V2EX、Show HN、Reddit、阮一峰科技爱好者周刊、掘金/少数派与 B 站短视频的发布文案与分镜稿。
+- **[1080p 宣传视频（docs/promo/agora-promo.mp4）](docs/promo/agora-promo.mp4)**：基于实机高清画面生成的 37 秒产品宣传片（复现脚本：[scripts/build_promo_video.py](scripts/build_promo_video.py)）。
+- **[公网生产部署手册（deploy/DEPLOY.md）](deploy/DEPLOY.md)**：Caddy HTTPS、systemd 安全加固、每日备份与恢复演练。
 
 ---
 
 ## 构建与测试
 
 ```bash
-# 代码格式化与静态检查
 make fmt
 make vet
-
-# 运行全部单元测试（传入独立测试库 TEST_DATABASE_URL 时同时运行完整 PostgreSQL 端到端测试）
 go test -count=1 ./...
-
-# 交叉编译 Linux amd64 静态单二进制
 make build-linux
 ```
 
-## 项目结构
+## 参与贡献与开源协议
 
-```text
-Agora/
-├── docs/TECHNICAL_APPENDIX.md     # 技术原理附录（搜索/推荐算法、实时架构、安全与扩展）
-├── clients/
-│   ├── mobile-capacitor/          # 移动端 Capacitor 打包工程（Android / iOS）
-│   └── windows-desktop/           # Windows 纯 Go + WebView2 原生桌面客户端
-├── deploy/                        # Caddy、systemd、docker.env.example、备份脚本与 DEPLOY.md
-├── internal/
-│   ├── auth/                      # bcrypt、防枚举校验、Session 与 Flash Cookie
-│   ├── cache/                     # 轻量可选 Redis 客户端、Lua 原子限流与浏览量缓冲原语
-│   ├── level/                     # 12 级经验成长、签到连签与信任等级体系
-│   ├── markdown/                  # 安全 GFM Markdown、双链 [[wikilinks]] 与 TOC 生成
-│   ├── model/                     # 领域模型、治理日志与评分拆解结构
-│   ├── oauth/                     # GitHub / QQ / 微信 OAuth2 登录与多账号绑定
-│   ├── plugin/                    # 插件注册表、限流中间件与事件审计流
-│   ├── ranking/                   # 热门衰减、Wilson 置信分与个性化推荐
-│   ├── realtime/                  # PostgreSQL LISTEN/NOTIFY + Go SSE 实时推送 Hub
-│   ├── search/                    # 中英文分词、BM25F/精准/时间精排与安全高亮
-│   ├── store/                     # Store 接口、版本化 SQL 迁移(001..006) 与 PostgreSQL 实现
-│   └── web/                       # 安全中间件、HTTP/REST 处理器、嵌入式模板与静态资源
-├── Dockerfile / docker-compose.yml
-├── main.go / release.go
-├── CONTRIBUTING.md / SECURITY.md / LICENSE
-```
-
-## 参与贡献与安全反馈
-
-- 参与开发与提交 PR 请阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
-- 报告安全漏洞请遵循 [SECURITY.md](SECURITY.md)
-- 本项目采用 [MIT 许可证](LICENSE)
+- 欢迎提交 Issue 与 Pull Request，请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。
+- 报告安全漏洞请遵循 [SECURITY.md](SECURITY.md)。
+- 本项目基于 [MIT 许可证](LICENSE) 开源。
