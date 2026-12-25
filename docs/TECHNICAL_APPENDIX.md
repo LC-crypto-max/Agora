@@ -71,7 +71,23 @@ Agora 的搜索采用 **「PostgreSQL 候选召回 + Go 可插拔精排器」** 
 
 ---
 
-## 5. 可扩展核心接口
+## 5. 轻量可选 Redis 缓存加速架构（`internal/cache` + `CachedStore`）
+
+Agora 保持**零依赖默认运行**（未配置 `REDIS_URL` 时纯 Go + PostgreSQL 即可启动）；当配置 `REDIS_URL`（如 `docker-compose.yml` 内置的 128MB `redis:7-alpine`）后，自动启用三项高并发加速机制，使单机可稳定支撑上万级并发读取：
+
+1. **热点只读缓存 + `singleflight` 防击穿（`internal/store/cached_store.go`）**：
+   - 采用装饰器模式包装 `store.Store`，对版块列表、社区概况、等级榜、热门标签、知识图谱、公开首页列表（按版本号 `agora:e:posts` O(1) 级联失效，无需 `KEYS` 扫描）、匿名帖子详情与评论列表进行 Cache-Aside 缓存；
+   - 配合 `golang.org/x/sync/singleflight` 将热点 Key 失效瞬间的并发回源合并为 1 次数据库查询。
+2. **浏览量写回缓冲（Write-Behind View Buffering）**：
+   - 避免热门帖子高并发浏览时对 PostgreSQL 单行 `UPDATE posts SET view_count = view_count + 1` 造成行锁竞争；
+   - 启用 Redis 后先通过 `HINCRBY` 累加到 `agora:v:pending`，后台协程每 10 秒通过原子 Lua 脚本（`HGETALL` + `DEL`）取出增量，用单条 `UNNEST` SQL 批量落库；进程优雅退出时自动触发最后一次落库。
+3. **原子分布式限流与 Fail-Open 降级**：
+   - `write-rate-limiter` 插件自动切换为 Redis Lua 原子计数限流；
+   - Redis 读/写超时设为 `250ms`，一旦网络抖动或 Redis 重启，缓存与限流均自动 Fail-Open 降级回 PostgreSQL 与本地滑动窗口，保障主业务 0 中断。
+
+---
+
+## 6. 可扩展核心接口
 
 | 扩展点 | 源码位置 | 典型扩展方向 |
 | --- | --- | --- |
