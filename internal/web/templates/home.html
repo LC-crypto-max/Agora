@@ -114,29 +114,23 @@
       </div>
       {{end}}
 
-      <div class="bento-tile bento-pulse glass-card">
-        <div class="bento-kicker"><span class="pulse-dot"></span> <span>实时社区脉搏</span></div>
-        <div class="pulse-big-num">{{$d.OnlineCount}} <small>人在线</small></div>
-        <div class="bento-quick-grid">
-          <a href="/graph" class="mini-portal"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/><path d="M8.6 7.5 15.4 7.5M7.5 8.6l3.2 6.8M16.5 8.6l-3.2 6.8"/></svg><span>知识图谱</span></a>
-          <a href="/predictions" class="mini-portal"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg><span>预测市场</span></a>
-          <a href="/capsules" class="mini-portal"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>时光胶囊</span></a>
-          <button type="button" class="mini-portal" data-toggle-lounge><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>实时弹幕</span></button>
+      <div class="bento-tile bento-live glass-card">
+        <div class="bento-kicker"><span class="pulse-dot"></span> <span>社区实时在线</span></div>
+        <div class="bento-live-row">
+          <div class="pulse-big-num">{{$d.OnlineCount}} <small>人在线</small></div>
+          <button type="button" class="btn btn-ghost btn-xs" data-toggle-lounge>打开实时广场</button>
         </div>
+        <p class="muted small-text bento-desc">实时广场聊天、同屏共读与轻弹幕互动，随时加入当前讨论。</p>
       </div>
 
-      {{if $d.ActivePredictions}}
-      {{$tp := index $d.ActivePredictions 0}}
-      <div class="bento-tile bento-pred glass-card">
-        <div class="bento-kicker"><span>热门 XP 预测</span><span class="bento-pool-pill">{{$tp.TotalPool}} XP 奖池</span></div>
-        <a href="/predictions#pred-{{$tp.ID}}" class="bento-pred-title">{{$tp.Title}}</a>
-        <progress class="debate-meter" max="100" value="{{$tp.YesPercent}}"></progress>
-        <div class="bento-pred-odds small-text">
-          <span class="odds-yes">YES {{$tp.YesPercent}}%</span>
-          <span class="odds-no">NO {{$tp.NoPercent}}%</span>
+      <div class="bento-tile bento-graph glass-card">
+        <div class="bento-kicker"><span>双链知识网络</span></div>
+        <p class="muted small-text bento-desc">在帖子或专栏中使用 <code>[[双链]]</code> 关联上下文，自动沉淀可探索的社区知识图谱。</p>
+        <div class="bento-actions">
+          <a href="/graph" class="text-link">浏览知识图谱 →</a>
+          <a href="/?type=debate&sort=hot" class="text-link">正反辩论台 →</a>
         </div>
       </div>
-      {{end}}
     </section>
     {{end}}
 
