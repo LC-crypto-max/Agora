@@ -143,3 +143,29 @@ func TestTemplatesHaveNoInlineStylesOrHandlers(t *testing.T) {
 		}
 	}
 }
+
+func TestThemeCookiePreventsFlashInSSR(t *testing.T) {
+	s, err := NewServer(categoryStore{}, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/login", nil)
+	req.AddCookie(&http.Cookie{Name: "agora_theme", Value: "dark"})
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, `<html lang="zh-CN" data-theme="dark">`) {
+		t.Fatal("expected SSR html element to include data-theme=\"dark\"")
+	}
+	themeIdx := strings.Index(body, `/static/theme-init.js`)
+	cssIdx := strings.Index(body, `/static/style.css`)
+	if themeIdx < 0 || cssIdx < 0 || themeIdx > cssIdx {
+		t.Fatalf("theme-init.js must load before style.css to eliminate FOUC (theme=%d, css=%d)", themeIdx, cssIdx)
+	}
+	if !strings.Contains(body, `id="lounge-online-pill" class="lounge-count">0<`) {
+		t.Fatal("expected real 0 online count when no authenticated users are connected")
+	}
+}

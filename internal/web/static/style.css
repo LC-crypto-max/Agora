@@ -1681,3 +1681,53 @@ h1, h2, h3, .brand-name {
 .oauth-mark-github { background: #1c1917; color: #fff; }
 .oauth-mark-qq { background: #0ea5e9; color: #fff; }
 .oauth-mark-wechat { background: #07c160; color: #fff; }
+
+/* Email verification code & moderation filter controls */
+.code-input-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.code-input-row input {
+  flex: 1;
+  min-width: 0;
+}
+.auth-sub-links {
+  display: flex;
+  justify-content: flex-end;
+}
+.badge-verified {
+  background: var(--ok-soft);
+  color: var(--ok);
+  border: 1px solid #bbf7d0;
+}
+.badge-unverified {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border: 1px solid #fecaca;
+}
+.inline-filter-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.inline-filter-form input,
+.inline-filter-form select {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.9rem;
+}
+.inline-filter-form input {
+  flex: 1;
+  min-width: 180px;
+}
+html[data-theme="dark"] {
+  color-scheme: dark;
+}
+html[data-theme="light"] {
+  color-scheme: light;
+}

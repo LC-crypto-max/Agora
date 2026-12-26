@@ -233,7 +233,7 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	onlineCount := s.broker.SubscriberCount("lounge") + 1
+	onlineCount := s.broker.OnlineUserCount()
 	totalPages := (total + pageSize - 1) / pageSize
 	if totalPages < 1 {
 		totalPages = 1
@@ -377,6 +377,16 @@ func (s *Server) handleCreatePost(w http.ResponseWriter, r *http.Request) {
 		renderErr("正文内容需在 6-20000 个字符之间。")
 		return
 	}
+	if s.filter != nil {
+		tRes := s.filter.SanitizePublicText(title)
+		bRes := s.filter.SanitizePublicText(body)
+		tagRes := s.filter.SanitizePublicText(tagsRaw)
+		if tRes.Blocked || bRes.Blocked || tagRes.Blocked {
+			renderErr("发布内容触发社区屏蔽词规范，请修改后再提交。")
+			return
+		}
+		title, body, tagsRaw = tRes.CleanText, bRes.CleanText, tagRes.CleanText
+	}
 
 	post := &model.Post{
 		CategoryID: catID,
@@ -507,7 +517,7 @@ func (s *Server) handlePostDetail(w http.ResponseWriter, r *http.Request) {
 		seriesPosts, _ = s.store.ListSeriesPosts(r.Context(), post.SeriesName)
 	}
 	authorFollowers, _, followedAuthor, _ := s.store.GetFollowStats(r.Context(), post.AuthorID, viewerID)
-	liveReaders := s.broker.SubscriberCount(fmt.Sprintf("post:%d", postID)) + 1
+	liveReaders := s.broker.SubscriberCount(fmt.Sprintf("post:%d", postID))
 
 	s.render(w, r, "post_detail.html", http.StatusOK, PageData{
 		Title:           post.Title + " · Agora",
@@ -627,6 +637,31 @@ func (s *Server) handleUpdatePost(w http.ResponseWriter, r *http.Request) {
 			},
 		})
 		return
+	}
+	if s.filter != nil {
+		tRes := s.filter.SanitizePublicText(title)
+		bRes := s.filter.SanitizePublicText(body)
+		if tRes.Blocked || bRes.Blocked {
+			categories, _ := s.store.ListCategories(r.Context())
+			s.render(w, r, "post_form.html", http.StatusBadRequest, PageData{
+				Title: "编辑主题 · Agora",
+				Error: "修改内容触发社区屏蔽词规范，请调整后再保存。",
+				Data: postFormViewData{
+					Mode:       "edit",
+					PostID:     postID,
+					Categories: categories,
+					CategoryID: catID,
+					PostType:   postType,
+					CoverURL:   coverURL,
+					SeriesName: seriesName,
+					Title:      title,
+					Tags:       tagsRaw,
+					Body:       body,
+				},
+			})
+			return
+		}
+		title, body = tRes.CleanText, bRes.CleanText
 	}
 
 	// Snapshot previous version into post_revisions before overwriting.
@@ -819,6 +854,18 @@ func (s *Server) handleCreateComment(w http.ResponseWriter, r *http.Request) {
 		}
 		s.redirectWithFlash(w, r, fmt.Sprintf("/posts/%d", postID), "err", "回复内容需在 2-5000 个字符之间")
 		return
+	}
+	if s.filter != nil {
+		cRes := s.filter.SanitizePublicText(body)
+		if cRes.Blocked {
+			if wantsJSON(r) {
+				s.writeJSON(w, http.StatusBadRequest, map[string]string{"error": cRes.Reason})
+				return
+			}
+			s.redirectWithFlash(w, r, fmt.Sprintf("/posts/%d", postID), "err", cRes.Reason)
+			return
+		}
+		body = cRes.CleanText
 	}
 
 	stance := strings.TrimSpace(r.FormValue("stance"))

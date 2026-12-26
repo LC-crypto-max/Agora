@@ -32,3 +32,45 @@ func TestBrokerSubscribePublishAndUnsubscribe(t *testing.T) {
 		t.Fatalf("subscribers not cleaned up after unsubscribe")
 	}
 }
+
+func TestBrokerOnlineUserPresenceDeduplicatesAndExcludesGuests(t *testing.T) {
+	b := NewBroker(nil)
+	if b.OnlineUserCount() != 0 {
+		t.Fatalf("expected 0 online initially, got %d", b.OnlineUserCount())
+	}
+
+	// Guest or demo/bot connection should NOT increment real online count.
+	_, unsubGuest := b.SubscribeWithUser(0, false, "lounge")
+	_, unsubDemo := b.SubscribeWithUser(1, false, "lounge")
+	if b.OnlineUserCount() != 0 {
+		t.Fatalf("guests and demo accounts must not count as online humans, got %d", b.OnlineUserCount())
+	}
+
+	// Real user 10 opens two browser tabs -> counts as 1 person.
+	_, unsubU1Tab1 := b.SubscribeWithUser(10, true, "lounge")
+	_, unsubU1Tab2 := b.SubscribeWithUser(10, true, "lounge")
+	if b.OnlineUserCount() != 1 {
+		t.Fatalf("expected 1 deduplicated online user, got %d", b.OnlineUserCount())
+	}
+
+	// Second real user 20 connects -> counts as 2.
+	_, unsubU2 := b.SubscribeWithUser(20, true, "lounge")
+	if b.OnlineUserCount() != 2 {
+		t.Fatalf("expected 2 online users, got %d", b.OnlineUserCount())
+	}
+
+	unsubU1Tab1()
+	if b.OnlineUserCount() != 2 {
+		t.Fatalf("closing 1 of 2 tabs should keep user online, got %d", b.OnlineUserCount())
+	}
+	unsubU1Tab2()
+	if b.OnlineUserCount() != 1 {
+		t.Fatalf("closing all tabs for user 10 should drop count to 1, got %d", b.OnlineUserCount())
+	}
+	unsubU2()
+	unsubGuest()
+	unsubDemo()
+	if b.OnlineUserCount() != 0 {
+		t.Fatalf("expected 0 online after everyone disconnects, got %d", b.OnlineUserCount())
+	}
+}

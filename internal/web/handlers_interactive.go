@@ -64,8 +64,13 @@ func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {
 			channels = append(channels, fmt.Sprintf("post:%d", postID))
 		}
 	}
+	var userID int64
+	countOnline := false
 	if u := s.currentUser(r); u != nil && u.ID > 0 {
 		channels = append(channels, fmt.Sprintf("user:%d", u.ID))
+		userID = u.ID
+		// Only count real non-demo authenticated humans in live online presence.
+		countOnline = !u.IsDemoAccount()
 	}
 
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
@@ -77,7 +82,17 @@ func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {
 	_, _ = fmt.Fprintf(w, ": connected\n\n")
 	flusher.Flush()
 
-	ch, unsub := s.broker.Subscribe(channels...)
+	ch, unsub := s.broker.SubscribeWithUser(userID, countOnline, channels...)
+	// Push initial exact real online count immediately to the newly connected client.
+	if initRaw, err := json.Marshal(realtime.Message{
+		Channel:   "lounge",
+		Event:     "lounge_presence",
+		Data:      map[string]any{"online": s.broker.OnlineUserCount()},
+		Timestamp: time.Now(),
+	}); err == nil {
+		_, _ = fmt.Fprintf(w, "event: lounge_presence\ndata: %s\n\n", initRaw)
+		flusher.Flush()
+	}
 	var postChannel string
 	for _, c := range channels {
 		if strings.HasPrefix(c, "post:") {

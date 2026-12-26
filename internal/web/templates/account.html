@@ -15,8 +15,9 @@
             <span class="trust-pill">{{trustCode $u.TrustLevel}}</span>
           </h1>
           <div class="muted">
-            @{{$u.Username}} · {{$u.Email}} ·
-            <span class="role-badge {{if $u.IsAdmin}}admin{{end}}">{{$u.Role}}</span>
+            @{{$u.Username}} · {{$u.Email}}
+            {{if $u.EmailVerified}}<span class="badge badge-verified">邮箱已验证</span>{{else}}<span class="badge badge-unverified">邮箱未验证</span>{{end}}
+            · <span class="role-badge {{if $u.IsAdmin}}admin{{end}}">{{$u.Role}}</span>
           </div>
         </div>
       </div>
@@ -74,6 +75,42 @@
         <button type="submit" class="btn btn-danger btn-sm">下线所有设备会话</button>
       </form>
     </div>
+  </div>
+
+  <div class="card" id="email-binding">
+    <div class="card-head">
+      <div>
+        <h2>邮箱验证与绑定</h2>
+        <p class="muted small-text">
+          当前邮箱：<strong>{{$u.Email}}</strong>
+          {{if $u.EmailVerified}}（已完成验证，可用于安全找回密码）{{else}}（尚未验证，建议发送 6 位验证码完成绑定）{{end}}
+        </p>
+      </div>
+      {{if $d.SMTPConfigured}}
+        <span class="badge badge-verified">SMTP 邮件服务已就绪</span>
+      {{else}}
+        <span class="badge badge-lock">SMTP 待配置（支持本地调试验证码）</span>
+      {{end}}
+    </div>
+    <form action="/account/email/bind" method="post" class="stack-form">
+      <div class="two-col-grid">
+        <div class="form-row">
+          <label for="bind_email">绑定 / 更换邮箱地址</label>
+          <input id="bind_email" type="email" name="email" value="{{$u.Email}}" required placeholder="you@example.com">
+        </div>
+        <div class="form-row">
+          <label for="bind_email_code">6 位邮箱验证码</label>
+          <div class="code-input-row">
+            <input id="bind_email_code" type="text" name="code" required maxlength="6" inputmode="numeric" placeholder="输入 6 位验证码">
+            <button type="button" class="btn btn-ghost btn-sm" data-send-email-code="bind_email" data-email-input="bind_email" data-code-hint="bind-code-hint">发送验证码</button>
+          </div>
+        </div>
+      </div>
+      <div id="bind-code-hint" class="muted small-text"></div>
+      <div>
+        <button type="submit" class="btn btn-primary btn-sm">验证并绑定邮箱</button>
+      </div>
+    </form>
   </div>
 
   <div class="card" id="oauth-bindings">
@@ -164,6 +201,52 @@
   </div>
 
   {{if $u.IsAdmin}}
+  <div class="card" id="blocked-words">
+    <div class="card-head">
+      <div>
+        <h2>管理员 · 弹幕与公开内容屏蔽词库</h2>
+        <p class="muted small-text">已内置违法违规、垃圾引流、人身攻击基线规则及弹幕防外链/防刷屏规范；此处可实时增删自定义屏蔽词（弹幕命中即拦截，长文按动作拦截或打码）。</p>
+      </div>
+      <form action="/account/demo-sessions/revoke" method="post" class="inline-form" data-confirm="确认注销所有默认演示账号（@agora.local）的活跃会话吗？">
+        <button type="submit" class="btn btn-ghost btn-xs">注销演示账号会话</button>
+      </form>
+    </div>
+
+    <form action="/account/blocked-words" method="post" class="inline-filter-form">
+      <input type="text" name="word" required minlength="2" maxlength="40" placeholder="输入新增屏蔽词（2-40 字）">
+      <select name="category" aria-label="屏蔽词分类">
+        <option value="custom">自定义</option>
+        <option value="illegal">违法违规</option>
+        <option value="spam">垃圾引流</option>
+        <option value="abuse">人身攻击</option>
+      </select>
+      <select name="action" aria-label="处理动作">
+        <option value="block">拦截拒绝（block）</option>
+        <option value="mask">长文打码 / 弹幕拦截（mask）</option>
+      </select>
+      <button type="submit" class="btn btn-primary btn-sm">添加屏蔽词</button>
+    </form>
+
+    {{if not $d.BlockedWords}}
+      <p class="muted small-text mt-12">当前未添加自定义屏蔽词（系统内置规范词库持续生效）。</p>
+    {{else}}
+      <ul class="event-list mt-12">
+        {{range $d.BlockedWords}}
+          <li class="event-item">
+            <div>
+              <strong>{{.Word}}</strong>
+              <span class="badge badge-lock">{{.Category}}</span>
+              <span class="badge {{if eq .Action "block"}}badge-unverified{{else}}badge-cat{{end}}">{{.Action}}</span>
+            </div>
+            <form action="/account/blocked-words/{{.ID}}/delete" method="post" class="inline-form">
+              <button type="submit" class="btn btn-danger btn-xs">移除</button>
+            </form>
+          </li>
+        {{end}}
+      </ul>
+    {{end}}
+  </div>
+
   <div class="card">
     <h2>管理员 · 举报审核队列（{{len $d.OpenReports}}）</h2>
     {{if not $d.OpenReports}}

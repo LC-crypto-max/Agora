@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/LC-crypto-max/agora/internal/cache"
+	"github.com/LC-crypto-max/agora/internal/mailer"
+	"github.com/LC-crypto-max/agora/internal/moderation"
 	"github.com/LC-crypto-max/agora/internal/oauth"
 	"github.com/LC-crypto-max/agora/internal/plugin"
 	"github.com/LC-crypto-max/agora/internal/realtime"
@@ -137,6 +139,13 @@ func main() {
 	broker.StartPostgresListener(bgCtx, *dsn)
 	opts.Broker = broker
 	opts.OAuth = oauth.FromEnv(os.Getenv)
+	opts.Mailer = mailer.NewService(mailer.ConfigFromEnv(os.Getenv), logger)
+	opts.Filter = moderation.NewFilter()
+
+	// Ensure default seeded demo accounts (@agora.local) never remain auto-logged-in on startup.
+	if n, rErr := st.RevokeDemoSessions(bgCtx); rErr == nil && n > 0 {
+		logger.Info("revoked default demo account sessions on startup", "count", n)
+	}
 
 	auditPlugin := plugin.NewActivityAuditPlugin(60)
 	rateLimitPlugin := plugin.NewRedisRateLimiterPlugin(120, time.Minute, redisBackend)
@@ -204,6 +213,7 @@ func startSessionJanitor(ctx context.Context, st store.Store, logger *slog.Logge
 		if n > 0 {
 			logger.Info("purged expired sessions", "count", n)
 		}
+		_, _ = st.PurgeExpiredEmailCodes(pCtx)
 	}
 	purge()
 	ticker := time.NewTicker(interval)

@@ -21,12 +21,25 @@
   }
 
   // ---------- Theme Toggle (Dark / Light) ----------
+  function persistThemeCookie(theme) {
+    const secure = window.location.protocol === 'https:' ? '; Secure' : '';
+    document.cookie = `agora_theme=${theme}; path=/; max-age=31536000; SameSite=Lax${secure}`;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', theme === 'dark' ? '#0b1120' : '#2446c8');
+    }
+  }
+
   function initTheme() {
     const saved = localStorage.getItem('agora:theme');
     if (saved === 'dark' || saved === 'light') {
       document.documentElement.dataset.theme = saved;
+      persistThemeCookie(saved);
+    } else if (document.documentElement.dataset.theme === 'dark' || document.documentElement.dataset.theme === 'light') {
+      localStorage.setItem('agora:theme', document.documentElement.dataset.theme);
     } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
       document.documentElement.dataset.theme = 'dark';
+      persistThemeCookie('dark');
     }
     document.querySelectorAll('[data-theme-toggle]').forEach(btn => {
       btn.addEventListener('click', toggleTheme);
@@ -37,6 +50,7 @@
     const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = next;
     localStorage.setItem('agora:theme', next);
+    persistThemeCookie(next);
     toast(next === 'dark' ? '已切换至深色模式' : '已切换至浅色模式');
   }
 
@@ -759,6 +773,15 @@
       } catch {}
     });
 
+    es.addEventListener('lounge_presence', e => {
+      try {
+        const msg = JSON.parse(e.data);
+        if (msg.data && typeof msg.data.online === 'number' && typeof window.__agoraOnLoungePresence === 'function') {
+          window.__agoraOnLoungePresence(msg.data.online);
+        }
+      } catch {}
+    });
+
     es.addEventListener('notification', e => {
       try {
         const msg = JSON.parse(e.data);
@@ -800,7 +823,7 @@
         const msg = JSON.parse(e.data);
         const el = document.getElementById('live-readers-count');
         if (el && msg.data && typeof msg.data.readers === 'number') {
-          el.textContent = String(Math.max(1, msg.data.readers));
+          el.textContent = String(Math.max(0, msg.data.readers));
         }
       } catch {}
     });
@@ -1289,6 +1312,15 @@
       listEl.scrollTop = listEl.scrollHeight;
     }
 
+    function updateOnlineCount(count) {
+      if (typeof count !== 'number' || Number.isNaN(count)) return;
+      const val = String(Math.max(0, count));
+      if (onlinePill) onlinePill.textContent = val;
+      if (onlineText) onlineText.textContent = val;
+      const homeOnline = document.getElementById('home-online-count');
+      if (homeOnline) homeOnline.textContent = val;
+    }
+
     async function loadLounge() {
       if (loaded) return;
       loaded = true;
@@ -1297,8 +1329,7 @@
         if (!resp.ok) return;
         const data = await resp.json();
         cachedMessages = data.messages || [];
-        if (onlinePill) onlinePill.textContent = String(data.online || 1);
-        if (onlineText) onlineText.textContent = String(data.online || 1);
+        updateOnlineCount(typeof data.online === 'number' ? data.online : 0);
         if (listEl) {
           listEl.innerHTML = '';
           if (cachedMessages.length === 0) {
@@ -1354,16 +1385,23 @@
             color_tone: toneSel?.value || 'blue',
           }),
         });
-        if (!resp.ok) throw new Error();
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          toast(data.error || (resp.status === 401 ? '请先登录后再发言' : '发送失败，请重试'), 'err');
+          return;
+        }
         input.value = '';
       } catch {
-        toast('发送失败，请先登录', 'err');
+        toast('网络异常，发送失败', 'err');
       }
     });
 
+    window.__agoraOnLoungePresence = online => {
+      updateOnlineCount(online);
+    };
+
     window.__agoraOnLoungeMessage = (msg, online) => {
-      if (online && onlinePill) onlinePill.textContent = String(online);
-      if (online && onlineText) onlineText.textContent = String(online);
+      if (typeof online === 'number') updateOnlineCount(online);
       cachedMessages.push(msg);
       if (loaded) appendMessage(msg);
       if (msg.is_danmaku) fireDanmaku(msg);
@@ -1470,7 +1508,71 @@
     });
   }
 
+  function initEmailVerificationCodes() {
+    document.querySelectorAll('[data-send-email-code]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        if (btn.disabled) return;
+        const purpose = btn.dataset.sendEmailCode;
+        const emailInput = document.getElementById(btn.dataset.emailInput || '');
+        const hintEl = document.getElementById(btn.dataset.codeHint || '');
+        const email = emailInput ? emailInput.value.trim() : '';
+        if (!email) {
+          toast('请先填写邮箱地址', 'err');
+          emailInput?.focus();
+          return;
+        }
+        const origLabel = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = '发送中…';
+        try {
+          const resp = await fetch('/api/v1/auth/email-code', {
+            method: 'POST',
+            headers: { ...FETCH_HEADERS, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, purpose }),
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok) {
+            toast(data.error || '发送验证码失败', 'err');
+            if (hintEl && data.error) hintEl.textContent = data.error;
+            if (data.cooldown_seconds > 0) {
+              startCountdown(btn, origLabel, data.cooldown_seconds);
+            } else {
+              btn.disabled = false;
+              btn.textContent = origLabel;
+            }
+            return;
+          }
+          const msg = data.message || '验证码已发送，10 分钟内有效';
+          toast(msg);
+          if (hintEl) hintEl.textContent = msg;
+          startCountdown(btn, origLabel, data.cooldown_seconds || 60);
+        } catch {
+          toast('网络异常，发送验证码失败', 'err');
+          btn.disabled = false;
+          btn.textContent = origLabel;
+        }
+      });
+    });
+
+    function startCountdown(btn, origLabel, seconds) {
+      let left = Number(seconds) || 60;
+      btn.disabled = true;
+      btn.textContent = `${left}s 后重发`;
+      const timer = window.setInterval(() => {
+        left -= 1;
+        if (left <= 0) {
+          window.clearInterval(timer);
+          btn.disabled = false;
+          btn.textContent = origLabel;
+        } else {
+          btn.textContent = `${left}s 后重发`;
+        }
+      }, 1000);
+    }
+  }
+
   initNavDropdowns();
+  initEmailVerificationCodes();
   initModals();
   initCommandPalette();
   initMarginalia();

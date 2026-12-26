@@ -35,6 +35,14 @@
         <input id="email" type="email" name="email" value="{{$d.Email}}" required placeholder="you@example.com">
       </div>
       <div class="form-row">
+        <label for="email_code">邮箱验证码 <span class="muted">{{if $d.RequireEmailVerify}}（必填，6 位数字）{{else}}（可选；配置 SMTP 后自动强制校验）{{end}}</span></label>
+        <div class="code-input-row">
+          <input id="email_code" type="text" name="email_code" value="{{$d.EmailCode}}" {{if $d.RequireEmailVerify}}required{{end}} maxlength="6" inputmode="numeric" placeholder="输入 6 位验证码">
+          <button type="button" class="btn btn-ghost btn-sm" data-send-email-code="register" data-email-input="email" data-code-hint="register-code-hint">获取验证码</button>
+        </div>
+        <div id="register-code-hint" class="muted small-text"></div>
+      </div>
+      <div class="form-row">
         <label for="display_name">显示昵称 <span class="muted">（可选，默认同用户名）</span></label>
         <input id="display_name" type="text" name="display_name" value="{{$d.DisplayName}}" maxlength="40" placeholder="在帖子与回复中展示的名称">
       </div>

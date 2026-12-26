@@ -12,7 +12,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/LC-crypto-max/agora/internal/auth"
+	"github.com/LC-crypto-max/agora/internal/mailer"
 	"github.com/LC-crypto-max/agora/internal/model"
+	"github.com/LC-crypto-max/agora/internal/moderation"
 	"github.com/LC-crypto-max/agora/internal/oauth"
 	"github.com/LC-crypto-max/agora/internal/realtime"
 )
@@ -24,6 +26,8 @@ type Options struct {
 	Logger             *slog.Logger
 	Broker             *realtime.Broker
 	OAuth              *oauth.Registry
+	Mailer             *mailer.Service
+	Filter             *moderation.Filter
 }
 
 func (s *Server) logger() *slog.Logger {

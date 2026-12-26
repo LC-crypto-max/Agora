@@ -24,17 +24,14 @@ type capsulesViewData struct {
 	Capsules []model.TimeCapsule
 }
 
-// handleAPILoungeList returns recent live lounge chat / danmaku messages and online count.
+// handleAPILoungeList returns recent live lounge chat / danmaku messages and real online user count.
 func (s *Server) handleAPILoungeList(w http.ResponseWriter, r *http.Request) {
 	msgs, err := s.store.ListLoungeMessages(r.Context(), 35)
 	if err != nil {
 		s.writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "加载实时广场失败"})
 		return
 	}
-	online := s.broker.SubscriberCount("lounge")
-	if online < 1 {
-		online = 1
-	}
+	online := s.broker.OnlineUserCount()
 	s.writeJSON(w, http.StatusOK, map[string]any{
 		"online":   online,
 		"messages": msgs,
@@ -69,6 +66,12 @@ func (s *Server) handleAPILoungePost(w http.ResponseWriter, r *http.Request) {
 		s.writeJSON(w, http.StatusBadRequest, map[string]string{"error": "发言内容需在 1-240 字之间"})
 		return
 	}
+	if s.filter != nil {
+		if check := s.filter.CheckDanmaku(body); check.Blocked {
+			s.writeJSON(w, http.StatusBadRequest, map[string]string{"error": check.Reason})
+			return
+		}
+	}
 	msg := &model.LoungeMessage{
 		AuthorID:          u.ID,
 		AuthorUsername:    u.Username,
@@ -87,7 +90,7 @@ func (s *Server) handleAPILoungePost(w http.ResponseWriter, r *http.Request) {
 		Event:   "lounge_msg",
 		Data: map[string]any{
 			"message": msg,
-			"online":  s.broker.SubscriberCount("lounge"),
+			"online":  s.broker.OnlineUserCount(),
 		},
 	})
 	s.emit(r.Context(), "lounge.message", u.Username, "在实时广场发言", nil)
@@ -160,6 +163,15 @@ func (s *Server) handleCreatePrediction(w http.ResponseWriter, r *http.Request) 
 	if len([]rune(title)) < 5 || len([]rune(title)) > 160 {
 		s.redirectWithFlash(w, r, "/predictions", "err", "预测主题需在 5-160 字之间")
 		return
+	}
+	if s.filter != nil {
+		tRes := s.filter.SanitizePublicText(title)
+		dRes := s.filter.SanitizePublicText(desc)
+		if tRes.Blocked || dRes.Blocked {
+			s.redirectWithFlash(w, r, "/predictions", "err", "预测内容触发社区屏蔽词规范，请修改后再提交")
+			return
+		}
+		title, desc = tRes.CleanText, dRes.CleanText
 	}
 	pred := &model.Prediction{
 		AuthorID:    u.ID,
@@ -271,6 +283,15 @@ func (s *Server) handleCreateCapsule(w http.ResponseWriter, r *http.Request) {
 	if len([]rune(title)) < 3 || len([]rune(title)) > 110 || len([]rune(body)) < 6 || len([]rune(body)) > 3000 {
 		s.redirectWithFlash(w, r, "/capsules", "err", "标题需 3-110 字，封存内容需 6-3000 字")
 		return
+	}
+	if s.filter != nil {
+		tRes := s.filter.SanitizePublicText(title)
+		bRes := s.filter.SanitizePublicText(body)
+		if tRes.Blocked || bRes.Blocked {
+			s.redirectWithFlash(w, r, "/capsules", "err", "时光胶囊内容触发社区屏蔽词规范，请修改后再提交")
+			return
+		}
+		title, body = tRes.CleanText, bRes.CleanText
 	}
 	cap := &model.TimeCapsule{
 		AuthorID: u.ID,
