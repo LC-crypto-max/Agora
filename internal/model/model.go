@@ -63,6 +63,8 @@ type User struct {
 	ID               int64      `json:"id"`
 	Username         string     `json:"username"`
 	Email            string     `json:"email"`
+	EmailVerified    bool       `json:"email_verified"`
+	EmailVerifiedAt  *time.Time `json:"email_verified_at,omitempty"`
 	DisplayName      string     `json:"display_name"`
 	Bio              string     `json:"bio"`
 	Role             string     `json:"role"`
@@ -85,6 +87,51 @@ type User struct {
 
 func (u *User) IsAdmin() bool {
 	return u != nil && u.Role == RoleAdmin
+}
+
+// IsDemoAccount reports whether u is one of the built-in seeded demo accounts (@agora.local).
+func (u *User) IsDemoAccount() bool {
+	if u == nil {
+		return false
+	}
+	e := u.Email
+	const suffix = "@agora.local"
+	if len(e) < len(suffix) {
+		return false
+	}
+	tail := e[len(e)-len(suffix):]
+	// Case-insensitive suffix check without extra imports.
+	for i := 0; i < len(suffix); i++ {
+		c := tail[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c != suffix[i] {
+			return false
+		}
+	}
+	return true
+}
+
+type BlockedWord struct {
+	ID        int64     `json:"id"`
+	Word      string    `json:"word"`
+	Category  string    `json:"category"`
+	Action    string    `json:"action"` // block or mask
+	CreatedBy *int64    `json:"created_by,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type EmailVerificationCode struct {
+	ID         int64
+	Email      string
+	Purpose    string
+	UserID     *int64
+	CodeHash   string
+	Attempts   int
+	ExpiresAt  time.Time
+	ConsumedAt *time.Time
+	CreatedAt  time.Time
 }
 
 type Session struct {

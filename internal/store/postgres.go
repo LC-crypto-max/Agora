@@ -69,7 +69,7 @@ func (s *PostgresStore) CreateUser(ctx context.Context, user *model.User) error 
 
 func (s *PostgresStore) GetUserByID(ctx context.Context, id int64) (*model.User, error) {
 	return s.scanUser(s.pool.QueryRow(ctx, `
-		SELECT u.id, u.username, u.email, u.display_name, u.bio, u.role, u.is_banned, u.banned_reason, u.banned_at,
+		SELECT u.id, u.username, u.email, u.email_verified, u.email_verified_at, u.display_name, u.bio, u.role, u.is_banned, u.banned_reason, u.banned_at,
 		       u.password_hash, u.xp, u.checkin_streak, u.last_checkin_date, u.trust_level, u.created_at, u.updated_at,
 		       (SELECT COUNT(*) FROM posts p WHERE p.author_id = u.id),
 		       (SELECT COUNT(*) FROM comments c WHERE c.author_id = u.id AND NOT c.is_deleted)
@@ -80,7 +80,7 @@ func (s *PostgresStore) GetUserByID(ctx context.Context, id int64) (*model.User,
 
 func (s *PostgresStore) GetUserByUsername(ctx context.Context, username string) (*model.User, error) {
 	return s.scanUser(s.pool.QueryRow(ctx, `
-		SELECT u.id, u.username, u.email, u.display_name, u.bio, u.role, u.is_banned, u.banned_reason, u.banned_at,
+		SELECT u.id, u.username, u.email, u.email_verified, u.email_verified_at, u.display_name, u.bio, u.role, u.is_banned, u.banned_reason, u.banned_at,
 		       u.password_hash, u.xp, u.checkin_streak, u.last_checkin_date, u.trust_level, u.created_at, u.updated_at,
 		       (SELECT COUNT(*) FROM posts p WHERE p.author_id = u.id),
 		       (SELECT COUNT(*) FROM comments c WHERE c.author_id = u.id AND NOT c.is_deleted)
@@ -91,7 +91,7 @@ func (s *PostgresStore) GetUserByUsername(ctx context.Context, username string) 
 
 func (s *PostgresStore) GetUserByLogin(ctx context.Context, login string) (*model.User, error) {
 	return s.scanUser(s.pool.QueryRow(ctx, `
-		SELECT u.id, u.username, u.email, u.display_name, u.bio, u.role, u.is_banned, u.banned_reason, u.banned_at,
+		SELECT u.id, u.username, u.email, u.email_verified, u.email_verified_at, u.display_name, u.bio, u.role, u.is_banned, u.banned_reason, u.banned_at,
 		       u.password_hash, u.xp, u.checkin_streak, u.last_checkin_date, u.trust_level, u.created_at, u.updated_at,
 		       0, 0
 		FROM users u
@@ -103,7 +103,7 @@ func (s *PostgresStore) GetUserByLogin(ctx context.Context, login string) (*mode
 func (s *PostgresStore) scanUser(row pgx.Row) (*model.User, error) {
 	var u model.User
 	err := row.Scan(
-		&u.ID, &u.Username, &u.Email, &u.DisplayName, &u.Bio, &u.Role,
+		&u.ID, &u.Username, &u.Email, &u.EmailVerified, &u.EmailVerifiedAt, &u.DisplayName, &u.Bio, &u.Role,
 		&u.IsBanned, &u.BannedReason, &u.BannedAt,
 		&u.PasswordHash, &u.XP, &u.CheckInStreak, &u.LastCheckInDate, &u.TrustLevel,
 		&u.CreatedAt, &u.UpdatedAt, &u.PostCount, &u.CommentCount,
@@ -249,7 +249,7 @@ func (s *PostgresStore) CreateSession(ctx context.Context, session *model.Sessio
 
 func (s *PostgresStore) GetUserBySessionHash(ctx context.Context, tokenHash string) (*model.User, error) {
 	return s.scanUser(s.pool.QueryRow(ctx, `
-		SELECT u.id, u.username, u.email, u.display_name, u.bio, u.role, u.is_banned, u.banned_reason, u.banned_at,
+		SELECT u.id, u.username, u.email, u.email_verified, u.email_verified_at, u.display_name, u.bio, u.role, u.is_banned, u.banned_reason, u.banned_at,
 		       u.password_hash, u.xp, u.checkin_streak, u.last_checkin_date, u.trust_level, u.created_at, u.updated_at,
 		       0, 0
 		FROM sessions s

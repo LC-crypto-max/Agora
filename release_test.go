@@ -333,3 +333,167 @@ func TestVersionedMigrationsModerationAndSessionPurge(t *testing.T) {
 		t.Fatalf("expected >= 3 moderation logs, got %d (err=%v)", len(logs), err)
 	}
 }
+
+func TestDanmakuFilterEmailVerificationAndDemoSessionRevocation(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.NewPostgresStore(ctx, testDatabase(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Seed(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate an active demo account session and verify RevokeDemoSessions clears only demo accounts.
+	demoAdmin, err := st.GetUserByUsername(ctx, "admin")
+	if err != nil || !demoAdmin.IsDemoAccount() {
+		t.Fatalf("expected seeded admin to be recognized as demo account: %+v %v", demoAdmin, err)
+	}
+	_, demoSessHash, _ := auth.NewSessionToken()
+	if err := st.CreateSession(ctx, &model.Session{
+		TokenHash: demoSessHash,
+		UserID:    demoAdmin.ID,
+		ExpiresAt: time.Now().Add(time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	srv, err := web.NewServerWithOptions(st, search.NewEngine(st), nil, nil, web.Options{Demo: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Register a real user and verify demo session revocation leaves real user session intact.
+	regForm := url.Values{
+		"username":         {"realhuman"},
+		"email":            {"realhuman@example.com"},
+		"password":         {"RealHuman123!"},
+		"confirm_password": {"RealHuman123!"},
+	}
+	regReq := httptest.NewRequest(http.MethodPost, "/register", strings.NewReader(regForm.Encode()))
+	regReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	regRec := httptest.NewRecorder()
+	srv.ServeHTTP(regRec, regReq)
+	if regRec.Code != http.StatusSeeOther {
+		t.Fatalf("register real user failed: %d", regRec.Code)
+	}
+	userCookies := regRec.Result().Cookies()
+
+	revoked, err := st.RevokeDemoSessions(ctx)
+	if err != nil || revoked != 1 {
+		t.Fatalf("expected 1 demo session revoked, got %d (err=%v)", revoked, err)
+	}
+	if _, err := st.GetUserBySessionHash(ctx, demoSessHash); err == nil {
+		t.Fatal("demo account session should have been revoked")
+	}
+
+	// 1. Danmaku blocked word / external URL rejection
+	badDanmaku := httptest.NewRequest(http.MethodPost, "/api/v1/lounge", strings.NewReader(`{"body":"来玩赌.博稳赚 https://evil.example.com","is_danmaku":true}`))
+	badDanmaku.Header.Set("Content-Type", "application/json")
+	for _, c := range userCookies {
+		badDanmaku.AddCookie(c)
+	}
+	badRec := httptest.NewRecorder()
+	srv.ServeHTTP(badRec, badDanmaku)
+	if badRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for blocked danmaku, got %d: %s", badRec.Code, badRec.Body.String())
+	}
+
+	// Clean danmaku succeeds
+	okDanmaku := httptest.NewRequest(http.MethodPost, "/api/v1/lounge", strings.NewReader(`{"body":"大家好，Agora 体验很不错！","is_danmaku":true}`))
+	okDanmaku.Header.Set("Content-Type", "application/json")
+	for _, c := range userCookies {
+		okDanmaku.AddCookie(c)
+	}
+	okRec := httptest.NewRecorder()
+	srv.ServeHTTP(okRec, okDanmaku)
+	if okRec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 for clean danmaku, got %d: %s", okRec.Code, okRec.Body.String())
+	}
+
+	// 2. Email verification code: send -> cooldown check -> bind email -> verify DB updated
+	sendReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/email-code", strings.NewReader(`{"email":"bound@example.com","purpose":"bind_email"}`))
+	sendReq.Header.Set("Content-Type", "application/json")
+	for _, c := range userCookies {
+		sendReq.AddCookie(c)
+	}
+	sendRec := httptest.NewRecorder()
+	srv.ServeHTTP(sendRec, sendReq)
+	if sendRec.Code != http.StatusOK || !strings.Contains(sendRec.Body.String(), `"dev_code"`) {
+		t.Fatalf("expected 200 with dev_code in local mode, got %d: %s", sendRec.Code, sendRec.Body.String())
+	}
+	// Extract dev_code
+	bodyStr := sendRec.Body.String()
+	_, after, ok := strings.Cut(bodyStr, `"dev_code":"`)
+	if !ok || len(after) < 6 {
+		t.Fatalf("could not parse dev_code from %s", bodyStr)
+	}
+	code := after[:6]
+
+	// Immediate resend must hit 60s cooldown (429)
+	resendReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/email-code", strings.NewReader(`{"email":"bound@example.com","purpose":"bind_email"}`))
+	resendReq.Header.Set("Content-Type", "application/json")
+	for _, c := range userCookies {
+		resendReq.AddCookie(c)
+	}
+	resendRec := httptest.NewRecorder()
+	srv.ServeHTTP(resendRec, resendReq)
+	if resendRec.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 resend cooldown, got %d", resendRec.Code)
+	}
+
+	// Submit bind email form with the 6-digit code
+	bindForm := url.Values{"email": {"bound@example.com"}, "code": {code}}
+	bindReq := httptest.NewRequest(http.MethodPost, "/account/email/bind", strings.NewReader(bindForm.Encode()))
+	bindReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	for _, c := range userCookies {
+		bindReq.AddCookie(c)
+	}
+	bindRec := httptest.NewRecorder()
+	srv.ServeHTTP(bindRec, bindReq)
+	if bindRec.Code != http.StatusSeeOther {
+		t.Fatalf("expected 303 after bind email, got %d", bindRec.Code)
+	}
+
+	updatedUser, err := st.GetUserByUsername(ctx, "realhuman")
+	if err != nil || updatedUser.Email != "bound@example.com" || !updatedUser.EmailVerified {
+		t.Fatalf("expected email to be bound and verified, got: %+v (err=%v)", updatedUser, err)
+	}
+
+	// 3. Forgot password flow with email code
+	fpSend := httptest.NewRequest(http.MethodPost, "/api/v1/auth/email-code", strings.NewReader(`{"email":"bound@example.com","purpose":"reset_password"}`))
+	fpSend.Header.Set("Content-Type", "application/json")
+	fpSendRec := httptest.NewRecorder()
+	srv.ServeHTTP(fpSendRec, fpSend)
+	if fpSendRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on reset_password code send, got %d: %s", fpSendRec.Code, fpSendRec.Body.String())
+	}
+	_, fpAfter, ok := strings.Cut(fpSendRec.Body.String(), `"dev_code":"`)
+	if !ok || len(fpAfter) < 6 {
+		t.Fatalf("missing reset dev_code: %s", fpSendRec.Body.String())
+	}
+	resetCode := fpAfter[:6]
+
+	resetForm := url.Values{
+		"email":            {"bound@example.com"},
+		"code":             {resetCode},
+		"new_password":     {"BrandNewPass456!"},
+		"confirm_password": {"BrandNewPass456!"},
+	}
+	resetReq := httptest.NewRequest(http.MethodPost, "/forgot-password", strings.NewReader(resetForm.Encode()))
+	resetReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resetRec := httptest.NewRecorder()
+	srv.ServeHTTP(resetRec, resetReq)
+	if resetRec.Code != http.StatusSeeOther {
+		t.Fatalf("expected 303 after password reset, got %d: %s", resetRec.Code, resetRec.Body.String())
+	}
+	afterReset, err := st.GetUserByUsername(ctx, "realhuman")
+	if err != nil || !auth.VerifyPassword(afterReset.PasswordHash, "BrandNewPass456!") {
+		t.Fatal("password should have been updated via email verification code")
+	}
+}

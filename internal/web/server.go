@@ -18,8 +18,10 @@ import (
 
 	"github.com/LC-crypto-max/agora/internal/auth"
 	"github.com/LC-crypto-max/agora/internal/level"
+	"github.com/LC-crypto-max/agora/internal/mailer"
 	"github.com/LC-crypto-max/agora/internal/markdown"
 	"github.com/LC-crypto-max/agora/internal/model"
+	"github.com/LC-crypto-max/agora/internal/moderation"
 	"github.com/LC-crypto-max/agora/internal/oauth"
 	"github.com/LC-crypto-max/agora/internal/plugin"
 	"github.com/LC-crypto-max/agora/internal/realtime"
@@ -43,6 +45,8 @@ type Server struct {
 	md           *markdown.Engine
 	broker       *realtime.Broker
 	oauth        *oauth.Registry
+	mailer       *mailer.Service
+	filter       *moderation.Filter
 	templates    map[string]*template.Template
 	assetVersion string
 	handler      http.Handler
@@ -50,6 +54,8 @@ type Server struct {
 
 type PageData struct {
 	Demo, RegistrationClosed, CanViewEvents bool
+	Theme                                   string
+	OnlineCount                             int
 	AssetVersion                            string
 	NewPostCategory                         string
 	Title                                   string
@@ -85,6 +91,14 @@ func NewServerWithOptions(st store.Store, eng *search.Engine, reg *plugin.Regist
 	if oauthReg == nil {
 		oauthReg = oauth.NewRegistry()
 	}
+	mailSvc := opts.Mailer
+	if mailSvc == nil {
+		mailSvc = mailer.NewService(mailer.Config{}, opts.Logger)
+	}
+	contentFilter := opts.Filter
+	if contentFilter == nil {
+		contentFilter = moderation.NewFilter()
+	}
 
 	s := &Server{
 		opts:         opts,
@@ -95,8 +109,15 @@ func NewServerWithOptions(st store.Store, eng *search.Engine, reg *plugin.Regist
 		md:           markdown.New(),
 		broker:       broker,
 		oauth:        oauthReg,
+		mailer:       mailSvc,
+		filter:       contentFilter,
 		templates:    tmpls,
 		assetVersion: computeAssetVersion(),
+	}
+	if st != nil {
+		loadCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		s.reloadBlockedWords(loadCtx)
+		cancel()
 	}
 
 	mux := http.NewServeMux()
@@ -125,6 +146,7 @@ func NewServerWithOptions(st store.Store, eng *search.Engine, reg *plugin.Regist
 	mux.HandleFunc("POST /capsules", s.requireAuth(s.handleCreateCapsule))
 	mux.HandleFunc("POST /capsules/{id}/witness", s.requireAuth(s.handleWitnessCapsule))
 	mux.HandleFunc("POST /api/v1/auth/login", s.handleAPIAuthLogin)
+	mux.HandleFunc("POST /api/v1/auth/email-code", s.handleAPISendEmailCode)
 	mux.HandleFunc("GET /api/v1/auth/me", s.handleAPIAuthMe)
 	mux.HandleFunc("GET /api/v1/posts", s.handleAPIPosts)
 	mux.HandleFunc("GET /api/v1/posts/{id}", s.handleAPIPostDetail)
@@ -176,6 +198,8 @@ func NewServerWithOptions(st store.Store, eng *search.Engine, reg *plugin.Regist
 	// Auth & Account Management UI
 	mux.HandleFunc("GET /login", s.handleLoginPage)
 	mux.HandleFunc("POST /login", s.handleLoginSubmit)
+	mux.HandleFunc("GET /forgot-password", s.handleForgotPasswordPage)
+	mux.HandleFunc("POST /forgot-password", s.handleForgotPasswordSubmit)
 	mux.HandleFunc("GET /auth/oauth/{provider}", s.handleOAuthStart)
 	mux.HandleFunc("GET /auth/oauth/{provider}/callback", s.handleOAuthCallback)
 	mux.HandleFunc("POST /account/oauth/{provider}/unbind", s.requireAuth(s.handleOAuthUnbind))
@@ -190,10 +214,14 @@ func NewServerWithOptions(st store.Store, eng *search.Engine, reg *plugin.Regist
 	mux.HandleFunc("POST /logout", s.handleLogout)
 	mux.HandleFunc("GET /account", s.requireAuth(s.handleAccountPage))
 	mux.HandleFunc("POST /account/profile", s.requireAuth(s.handleUpdateProfile))
+	mux.HandleFunc("POST /account/email/bind", s.requireAuth(s.handleBindEmail))
 	mux.HandleFunc("POST /account/password", s.requireAuth(s.handleUpdatePassword))
 	mux.HandleFunc("POST /account/logout-all", s.requireAuth(s.handleLogoutAll))
 	mux.HandleFunc("POST /account/users/{id}/role", s.requireAuth(s.handleUpdateUserRole))
 	mux.HandleFunc("POST /account/users/{id}/ban", s.requireAuth(s.handleToggleUserBan))
+	mux.HandleFunc("POST /account/blocked-words", s.requireAuth(s.handleAddBlockedWord))
+	mux.HandleFunc("POST /account/blocked-words/{id}/delete", s.requireAuth(s.handleDeleteBlockedWord))
+	mux.HandleFunc("POST /account/demo-sessions/revoke", s.requireAuth(s.handleRevokeDemoSessions))
 	mux.HandleFunc("GET /u/{username}", s.handleUserProfile)
 
 	var h http.Handler = mux
@@ -318,6 +346,7 @@ func parseTemplates() (map[string]*template.Template, error) {
 		"capsules.html",
 		"search.html",
 		"login.html",
+		"forgot_password.html",
 		"register.html",
 		"account.html",
 		"profile.html",
@@ -400,6 +429,12 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, page string, sta
 	data.Demo = s.opts.Demo
 	data.RegistrationClosed = s.opts.RegistrationClosed
 	data.CanViewEvents = s.canViewEvents(data.CurrentUser)
+	if c, err := r.Cookie("agora_theme"); err == nil && (c.Value == "dark" || c.Value == "light") {
+		data.Theme = c.Value
+	}
+	if s.broker != nil {
+		data.OnlineCount = s.broker.OnlineUserCount()
+	}
 	if data.CurrentUser != nil && data.CurrentUser.ID > 0 && s.store != nil {
 		if cnt, err := s.safeUnreadCount(r.Context(), data.CurrentUser.ID); err == nil {
 			data.UnreadNotifications = cnt

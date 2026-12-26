@@ -199,9 +199,12 @@ func (p *RateLimiterPlugin) Middleware(next http.Handler) http.Handler {
 		limit := p.maxReq
 		if isSearch {
 			key = "search:" + key
-		} else if r.URL.Path == "/login" || r.URL.Path == "/register" {
+		} else if r.URL.Path == "/login" || r.URL.Path == "/register" || r.URL.Path == "/forgot-password" || r.URL.Path == "/api/v1/auth/email-code" {
 			key = "auth:" + key
 			limit = min(10, limit)
+		} else if r.URL.Path == "/api/v1/lounge" {
+			key = "lounge:" + key
+			limit = min(15, limit)
 		}
 
 		if p.backend != nil {

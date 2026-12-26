@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/LC-crypto-max/agora/internal/auth"
+	"github.com/LC-crypto-max/agora/internal/mailer"
 	"github.com/LC-crypto-max/agora/internal/model"
 	"github.com/LC-crypto-max/agora/internal/oauth"
 	"github.com/LC-crypto-max/agora/internal/store"
@@ -21,15 +22,19 @@ type loginViewData struct {
 }
 
 type registerViewData struct {
-	Username       string
-	Email          string
-	DisplayName    string
-	Next           string
-	OAuthProviders []oauth.ProviderStatus
+	Username           string
+	Email              string
+	EmailCode          string
+	DisplayName        string
+	Next               string
+	SMTPConfigured     bool
+	RequireEmailVerify bool
+	OAuthProviders     []oauth.ProviderStatus
 }
 
 type accountViewData struct {
 	User           *model.User
+	SMTPConfigured bool
 	Badges         []model.Badge
 	OAuthBindings  []oauthAccountBinding
 	Posts          []model.Post
@@ -39,6 +44,7 @@ type accountViewData struct {
 	AllUsers       []model.User
 	ModerationLogs []model.ModerationLog
 	OpenReports    []model.Report
+	BlockedWords   []model.BlockedWord
 }
 
 type profileViewData struct {
@@ -115,7 +121,12 @@ func (s *Server) handleRegisterPage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "register.html", http.StatusOK, PageData{
 		Title: "注册账号 · Agora",
 		Nav:   "register",
-		Data:  registerViewData{Next: safeNextURL(r.URL.Query().Get("next")), OAuthProviders: s.oauth.StatusList()},
+		Data: registerViewData{
+			Next:               safeNextURL(r.URL.Query().Get("next")),
+			SMTPConfigured:     s.mailer.Configured(),
+			RequireEmailVerify: s.mailer.RequireOnRegister(),
+			OAuthProviders:     s.oauth.StatusList(),
+		},
 	})
 }
 
@@ -126,6 +137,7 @@ func (s *Server) handleRegisterSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	username := strings.TrimSpace(r.FormValue("username"))
 	email := strings.TrimSpace(r.FormValue("email"))
+	emailCode := strings.TrimSpace(r.FormValue("email_code"))
 	displayName := strings.TrimSpace(r.FormValue("display_name"))
 	password := r.FormValue("password")
 	confirm := r.FormValue("confirm_password")
@@ -141,11 +153,14 @@ func (s *Server) handleRegisterSubmit(w http.ResponseWriter, r *http.Request) {
 			Nav:   "register",
 			Error: msg,
 			Data: registerViewData{
-				Username:       username,
-				Email:          email,
-				DisplayName:    displayName,
-				Next:           nextURL,
-				OAuthProviders: s.oauth.StatusList(),
+				Username:           username,
+				Email:              email,
+				EmailCode:          emailCode,
+				DisplayName:        displayName,
+				Next:               nextURL,
+				SMTPConfigured:     s.mailer.Configured(),
+				RequireEmailVerify: s.mailer.RequireOnRegister(),
+				OAuthProviders:     s.oauth.StatusList(),
 			},
 		})
 	}
@@ -162,6 +177,14 @@ func (s *Server) handleRegisterSubmit(w http.ResponseWriter, r *http.Request) {
 		renderErr(http.StatusBadRequest, err.Error())
 		return
 	}
+	if s.filter != nil {
+		if dRes := s.filter.SanitizePublicText(displayName); dRes.Blocked {
+			renderErr(http.StatusBadRequest, "昵称包含受限词语，请更换后再试。")
+			return
+		} else {
+			displayName = dRes.CleanText
+		}
+	}
 	if err := auth.ValidatePassword(password); err != nil {
 		renderErr(http.StatusBadRequest, err.Error())
 		return
@@ -169,6 +192,19 @@ func (s *Server) handleRegisterSubmit(w http.ResponseWriter, r *http.Request) {
 	if password != confirm {
 		renderErr(http.StatusBadRequest, "两次输入的密码不一致。")
 		return
+	}
+
+	emailVerified := false
+	if s.mailer.RequireOnRegister() || emailCode != "" {
+		if len(emailCode) != 6 {
+			renderErr(http.StatusBadRequest, "请先获取并填写 6 位邮箱验证码。")
+			return
+		}
+		if err := s.store.VerifyAndConsumeEmailCode(r.Context(), email, mailer.PurposeRegister, mailer.HashCode(emailCode), mailer.MaxVerifyErrors); err != nil {
+			renderErr(http.StatusBadRequest, err.Error())
+			return
+		}
+		emailVerified = true
 	}
 
 	hash, err := auth.HashPassword(password)
@@ -191,6 +227,10 @@ func (s *Server) handleRegisterSubmit(w http.ResponseWriter, r *http.Request) {
 		}
 		http.Error(w, "注册失败，请稍后重试", http.StatusInternalServerError)
 		return
+	}
+	if emailVerified {
+		_ = s.store.UpdateUserEmailVerified(r.Context(), user.ID, user.Email)
+		user.EmailVerified = true
 	}
 
 	if err := s.startSession(w, r, user); err != nil {
@@ -233,10 +273,12 @@ func (s *Server) handleAccountPage(w http.ResponseWriter, r *http.Request) {
 	var allUsers []model.User
 	var modLogs []model.ModerationLog
 	var openReports []model.Report
+	var blockedWords []model.BlockedWord
 	if fullUser.IsAdmin() {
 		allUsers, _ = s.store.ListUsers(r.Context(), 100)
 		modLogs, _ = s.store.ListModerationLogs(r.Context(), 25)
 		openReports, _ = s.store.ListOpenReports(r.Context(), 30)
+		blockedWords = s.safeBlockedWords(r.Context())
 	}
 
 	s.render(w, r, "account.html", http.StatusOK, PageData{
@@ -244,6 +286,7 @@ func (s *Server) handleAccountPage(w http.ResponseWriter, r *http.Request) {
 		Nav:   "account",
 		Data: accountViewData{
 			User:           fullUser,
+			SMTPConfigured: s.mailer.Configured(),
 			Badges:         s.safeUserBadges(r.Context(), fullUser.ID),
 			OAuthBindings:  s.buildOAuthBindings(r, fullUser.ID),
 			Posts:          posts,
@@ -253,6 +296,7 @@ func (s *Server) handleAccountPage(w http.ResponseWriter, r *http.Request) {
 			AllUsers:       allUsers,
 			ModerationLogs: modLogs,
 			OpenReports:    openReports,
+			BlockedWords:   blockedWords,
 		},
 	})
 }
@@ -272,6 +316,15 @@ func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 	if len([]rune(bio)) > 300 {
 		s.redirectWithFlash(w, r, "/account", "err", "个人简介不能超过 300 字")
 		return
+	}
+	if s.filter != nil {
+		nRes := s.filter.SanitizePublicText(displayName)
+		bRes := s.filter.SanitizePublicText(bio)
+		if nRes.Blocked || bRes.Blocked {
+			s.redirectWithFlash(w, r, "/account", "err", "昵称或简介包含社区禁止词汇，请修改后再保存")
+			return
+		}
+		displayName, bio = nRes.CleanText, bRes.CleanText
 	}
 	if err := s.store.UpdateUserProfile(r.Context(), u.ID, displayName, bio); err != nil {
 		s.redirectWithFlash(w, r, "/account", "err", "保存资料失败")

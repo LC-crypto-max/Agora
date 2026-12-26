@@ -9,7 +9,7 @@ import (
 
 func (s *PostgresStore) GetUserByIdentity(ctx context.Context, provider, providerUserID string) (*model.User, error) {
 	return s.scanUser(s.pool.QueryRow(ctx, `
-		SELECT u.id, u.username, u.email, u.display_name, u.bio, u.role, u.is_banned, u.banned_reason, u.banned_at,
+		SELECT u.id, u.username, u.email, u.email_verified, u.email_verified_at, u.display_name, u.bio, u.role, u.is_banned, u.banned_reason, u.banned_at,
 		       u.password_hash, u.xp, u.checkin_streak, u.last_checkin_date, u.trust_level, u.created_at, u.updated_at,
 		       0, 0
 		FROM user_identities ui

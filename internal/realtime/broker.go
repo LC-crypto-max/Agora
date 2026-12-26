@@ -16,19 +16,21 @@ const pgChannelName = "agora_events"
 // Message represents a single real-time event pushed over SSE.
 type Message struct {
 	Channel   string            `json:"channel"`
-	Event     string            `json:"event"` // e.g., "new_reply", "notification", "reaction", "poll_update"
+	Event     string            `json:"event"` // e.g., "new_reply", "notification", "reaction", "poll_update", "lounge_presence"
 	Data      map[string]any    `json:"data,omitempty"`
 	Meta      map[string]string `json:"meta,omitempty"`
 	Timestamp time.Time         `json:"timestamp"`
 }
 
-// Broker fans out real-time messages to subscribed SSE clients across channels.
+// Broker fans out real-time messages to subscribed SSE clients across channels
+// and tracks deduplicated real logged-in online users (excluding guests and demo/bot accounts).
 type Broker struct {
-	mu     sync.RWMutex
-	subs   map[string]map[chan Message]struct{}
-	pool   *pgxpool.Pool
-	logger *slog.Logger
-	closed bool
+	mu          sync.RWMutex
+	subs        map[string]map[chan Message]struct{}
+	onlineUsers map[int64]int // userID -> active SSE connection count
+	pool        *pgxpool.Pool
+	logger      *slog.Logger
+	closed      bool
 }
 
 func NewBroker(logger *slog.Logger) *Broker {
@@ -36,8 +38,9 @@ func NewBroker(logger *slog.Logger) *Broker {
 		logger = slog.Default()
 	}
 	return &Broker{
-		subs:   make(map[string]map[chan Message]struct{}),
-		logger: logger,
+		subs:        make(map[string]map[chan Message]struct{}),
+		onlineUsers: make(map[int64]int),
+		logger:      logger,
 	}
 }
 
@@ -48,9 +51,16 @@ func (b *Broker) AttachPostgres(pool *pgxpool.Pool) {
 	b.mu.Unlock()
 }
 
-// Subscribe registers a listener on one or more channels and returns an event channel + unsubscribe func.
+// Subscribe registers a listener without changing authenticated online user count.
 func (b *Broker) Subscribe(channels ...string) (<-chan Message, func()) {
+	return b.SubscribeWithUser(0, false, channels...)
+}
+
+// SubscribeWithUser registers an SSE listener and, when userID > 0 and countOnline is true,
+// tracks that real human user in the deduplicated online presence set.
+func (b *Broker) SubscribeWithUser(userID int64, countOnline bool, channels ...string) (<-chan Message, func()) {
 	ch := make(chan Message, 24)
+	presenceChanged := false
 	b.mu.Lock()
 	if !b.closed {
 		for _, name := range channels {
@@ -62,12 +72,23 @@ func (b *Broker) Subscribe(channels ...string) (<-chan Message, func()) {
 			}
 			b.subs[name][ch] = struct{}{}
 		}
+		if countOnline && userID > 0 {
+			if b.onlineUsers[userID] == 0 {
+				presenceChanged = true
+			}
+			b.onlineUsers[userID]++
+		}
 	}
 	b.mu.Unlock()
+
+	if presenceChanged {
+		b.BroadcastLoungePresence()
+	}
 
 	var once sync.Once
 	unsub := func() {
 		once.Do(func() {
+			droppedUser := false
 			b.mu.Lock()
 			for _, name := range channels {
 				if m, ok := b.subs[name]; ok {
@@ -77,11 +98,40 @@ func (b *Broker) Subscribe(channels ...string) (<-chan Message, func()) {
 					}
 				}
 			}
+			if countOnline && userID > 0 {
+				if n := b.onlineUsers[userID]; n <= 1 {
+					delete(b.onlineUsers, userID)
+					if n == 1 {
+						droppedUser = true
+					}
+				} else {
+					b.onlineUsers[userID] = n - 1
+				}
+			}
 			b.mu.Unlock()
 			close(ch)
+			if droppedUser {
+				b.BroadcastLoungePresence()
+			}
 		})
 	}
 	return ch, unsub
+}
+
+// OnlineUserCount returns the exact count of distinct real logged-in users currently connected.
+func (b *Broker) OnlineUserCount() int {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return len(b.onlineUsers)
+}
+
+// BroadcastLoungePresence pushes the current real online human count to all lounge listeners.
+func (b *Broker) BroadcastLoungePresence() {
+	b.Publish(Message{
+		Channel: "lounge",
+		Event:   "lounge_presence",
+		Data:    map[string]any{"online": b.OnlineUserCount()},
+	})
 }
 
 // Publish delivers a message to local subscribers immediately (non-blocking drop on slow clients).

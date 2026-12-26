@@ -107,6 +107,14 @@ func (s *Server) handleCreateAnnotation(w http.ResponseWriter, r *http.Request) 
 		s.writeJSON(w, http.StatusBadRequest, map[string]string{"error": "批注内容需在 2-1000 字之间"})
 		return
 	}
+	if s.filter != nil {
+		res := s.filter.SanitizePublicText(body)
+		if res.Blocked {
+			s.writeJSON(w, http.StatusBadRequest, map[string]string{"error": res.Reason})
+			return
+		}
+		body = res.CleanText
+	}
 	if len([]rune(quoteText)) > 200 {
 		quoteText = string([]rune(quoteText)[:200])
 	}

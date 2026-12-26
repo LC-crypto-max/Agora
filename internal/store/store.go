@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/LC-crypto-max/agora/internal/model"
 )
@@ -110,6 +111,17 @@ type Store interface {
 	ResolveReport(ctx context.Context, reportID, resolverID int64, status string) error
 	CreateModerationLog(ctx context.Context, entry *model.ModerationLog) error
 	ListModerationLogs(ctx context.Context, limit int) ([]model.ModerationLog, error)
+
+	// Content filter blocked words, email verification & demo session cleanup
+	ListBlockedWords(ctx context.Context) ([]model.BlockedWord, error)
+	AddBlockedWord(ctx context.Context, bw *model.BlockedWord) error
+	DeleteBlockedWord(ctx context.Context, id int64) error
+	CreateEmailVerificationCode(ctx context.Context, rec *model.EmailVerificationCode) error
+	LatestEmailVerificationCodeTime(ctx context.Context, email, purpose string) (time.Time, error)
+	VerifyAndConsumeEmailCode(ctx context.Context, email, purpose, codeHash string, maxAttempts int) error
+	UpdateUserEmailVerified(ctx context.Context, userID int64, email string) error
+	PurgeExpiredEmailCodes(ctx context.Context) (int64, error)
+	RevokeDemoSessions(ctx context.Context) (int64, error)
 
 	// Signature Agora Differentiators: Backlinks, Knowledge Graph, Marginalia & XP Bounties
 	SyncPostLinks(ctx context.Context, sourcePostID int64, targetIDs []int64, titleQueries []string) error
