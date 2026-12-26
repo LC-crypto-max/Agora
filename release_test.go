@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/LC-crypto-max/agora/internal/auth"
+	"github.com/LC-crypto-max/agora/internal/crypto"
 	"github.com/LC-crypto-max/agora/internal/model"
 	"github.com/LC-crypto-max/agora/internal/plugin"
 	"github.com/LC-crypto-max/agora/internal/search"
@@ -495,5 +496,235 @@ func TestDanmakuFilterEmailVerificationAndDemoSessionRevocation(t *testing.T) {
 	afterReset, err := st.GetUserByUsername(ctx, "realhuman")
 	if err != nil || !auth.VerifyPassword(afterReset.PasswordHash, "BrandNewPass456!") {
 		t.Fatal("password should have been updated via email verification code")
+	}
+}
+
+func TestEncryptedAtRestSearchUsernameCaseAndLockout(t *testing.T) {
+	dsn := testDatabase(t)
+	ctx := context.Background()
+	st, err := store.NewPostgresStore(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Prepare(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+
+	// First insert a legacy plaintext user + post BEFORE enabling encryption, to test EncryptExistingData.
+	legacyHash, _ := auth.HashPassword("LegacyPass123!")
+	legacyUser := &model.User{
+		Username:     "LegacyDev",
+		Email:        "legacy@example.com",
+		DisplayName:  "Legacy",
+		Bio:          "明文老简介",
+		Role:         model.RoleMember,
+		PasswordHash: legacyHash,
+	}
+	if err := st.CreateUser(ctx, legacyUser); err != nil {
+		t.Fatal(err)
+	}
+	cats, err := st.ListCategories(ctx)
+	if err != nil || len(cats) == 0 {
+		t.Fatalf("categories missing: %v", err)
+	}
+	legacyPost := &model.Post{
+		CategoryID: cats[0].ID,
+		AuthorID:   legacyUser.ID,
+		Title:      "存量明文迁移测试帖",
+		Body:       "这是开启加密前的老帖子内容 LegacyPlaintextToken",
+		Tags:       []string{"migration"},
+	}
+	if err := st.CreatePost(ctx, legacyPost); err != nil {
+		t.Fatal(err)
+	}
+
+	// Enable AES-256-GCM full encryption (Option B).
+	keyHex, err := crypto.GenerateRandomKeyHex()
+	if err != nil {
+		t.Fatal(err)
+	}
+	box, err := crypto.ParseKey(keyHex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.SetCipher(box)
+
+	// Idempotent EncryptExistingData should encrypt legacy rows on first run, 0 on second run.
+	encryptedRows, err := st.EncryptExistingData(ctx)
+	if err != nil {
+		t.Fatalf("EncryptExistingData failed: %v", err)
+	}
+	if encryptedRows < 2 {
+		t.Fatalf("expected at least 2 legacy rows encrypted, got %d", encryptedRows)
+	}
+	againRows, err := st.EncryptExistingData(ctx)
+	if err != nil || againRows != 0 {
+		t.Fatalf("expected 0 rows on second idempotent run, got %d (err=%v)", againRows, err)
+	}
+
+	audit := plugin.NewActivityAuditPlugin(10)
+	reg := plugin.NewRegistry(audit)
+	srv, err := web.NewServerWithOptions(st, search.NewEngine(st), reg, audit, web.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Register user "Melongua" -> preserves original casing!
+	regForm := url.Values{
+		"username":         {"Melongua"},
+		"email":            {"Melongua@Example.com"},
+		"display_name":     {"Melongua"},
+		"password":         {"SecretPass123!"},
+		"confirm_password": {"SecretPass123!"},
+	}
+	regReq := httptest.NewRequest(http.MethodPost, "/register", strings.NewReader(regForm.Encode()))
+	regReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	regRec := httptest.NewRecorder()
+	srv.ServeHTTP(regRec, regReq)
+	if regRec.Code != http.StatusSeeOther {
+		t.Fatalf("expected 303 on register Melongua, got %d: %s", regRec.Code, regRec.Body.String())
+	}
+	cookies := regRec.Result().Cookies()
+
+	melon, err := st.GetUserByUsername(ctx, "melongua")
+	if err != nil {
+		t.Fatalf("case-insensitive username lookup failed: %v", err)
+	}
+	if melon.Username != "Melongua" {
+		t.Fatalf("expected original casing 'Melongua', got %q", melon.Username)
+	}
+	if melon.Email != "melongua@example.com" {
+		t.Fatalf("expected decrypted email 'melongua@example.com', got %q", melon.Email)
+	}
+
+	// Duplicate registration with lowercase "melongua" must be rejected with 409 Conflict!
+	dupForm := url.Values{
+		"username":         {"melongua"},
+		"email":            {"other@example.com"},
+		"display_name":     {"dup"},
+		"password":         {"SecretPass123!"},
+		"confirm_password": {"SecretPass123!"},
+	}
+	dupReq := httptest.NewRequest(http.MethodPost, "/register", strings.NewReader(dupForm.Encode()))
+	dupReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	dupRec := httptest.NewRecorder()
+	srv.ServeHTTP(dupRec, dupReq)
+	if dupRec.Code != http.StatusConflict {
+		t.Fatalf("expected 409 for case-insensitive duplicate username, got %d", dupRec.Code)
+	}
+
+	// Profile page /u/melongua resolves case-insensitively and displays @Melongua.
+	profReq := httptest.NewRequest(http.MethodGet, "/u/melongua", nil)
+	profRec := httptest.NewRecorder()
+	srv.ServeHTTP(profRec, profReq)
+	if profRec.Code != http.StatusOK || !strings.Contains(profRec.Body.String(), "@Melongua") {
+		t.Fatalf("expected /u/melongua to display @Melongua, status=%d", profRec.Code)
+	}
+
+	// 2. Create encrypted post, comment, and lounge message.
+	post := &model.Post{
+		CategoryID: cats[0].ID,
+		AuthorID:   melon.ID,
+		Title:      "腾讯云部署与 AES256 加密实践",
+		Body:       "使用 Go + PostgreSQL 实现端到端落盘加密，SecretPhraseXYZ 不会明文出现在数据库里。",
+		Tags:       []string{"security", "tencent"},
+	}
+	if err := st.CreatePost(ctx, post); err != nil {
+		t.Fatal(err)
+	}
+	cm := &model.Comment{
+		PostID:   post.ID,
+		AuthorID: melon.ID,
+		Body:     "评论正文 EncryptedCommentNeedle 也已加密落盘。",
+	}
+	if err := st.CreateComment(ctx, cm); err != nil {
+		t.Fatal(err)
+	}
+	lounge := &model.LoungeMessage{
+		AuthorID:  melon.ID,
+		Body:      "实时广场加密弹幕 SecretDanmaku99",
+		IsDanmaku: true,
+		ColorTone: "blue",
+	}
+	if err := st.CreateLoungeMessage(ctx, lounge); err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify RAW PostgreSQL columns store enc:v1: ciphertext and ZERO plaintext!
+	var rawEmail, rawTitle, rawBody, rawComment, rawLounge string
+	if err := st.Pool().QueryRow(ctx, `SELECT email FROM users WHERE id = $1`, melon.ID).Scan(&rawEmail); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Pool().QueryRow(ctx, `SELECT title, body FROM posts WHERE id = $1`, post.ID).Scan(&rawTitle, &rawBody); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Pool().QueryRow(ctx, `SELECT body FROM comments WHERE id = $1`, cm.ID).Scan(&rawComment); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Pool().QueryRow(ctx, `SELECT body FROM lounge_messages WHERE id = $1`, lounge.ID).Scan(&rawLounge); err != nil {
+		t.Fatal(err)
+	}
+	for label, rawVal := range map[string]string{
+		"users.email":          rawEmail,
+		"posts.title":          rawTitle,
+		"posts.body":           rawBody,
+		"comments.body":        rawComment,
+		"lounge_messages.body": rawLounge,
+	} {
+		if !strings.HasPrefix(rawVal, "enc:v1:") {
+			t.Fatalf("expected %s to be encrypted with enc:v1:, got %q", label, rawVal)
+		}
+	}
+	if strings.Contains(rawBody, "SecretPhraseXYZ") || strings.Contains(rawEmail, "melongua") || strings.Contains(rawLounge, "SecretDanmaku99") {
+		t.Fatal("plaintext leaked into raw PostgreSQL column!")
+	}
+
+	// 3. Case-insensitive bilingual search over encrypted posts & comments via /api/v1/search!
+	for _, q := range []string{"secretphrasexyz", "aes256", "腾讯云部署", "encryptedcommentneedle", "legacyplaintexttoken"} {
+		sReq := httptest.NewRequest(http.MethodGet, "/api/v1/search?q="+url.QueryEscape(q), nil)
+		sRec := httptest.NewRecorder()
+		srv.ServeHTTP(sRec, sReq)
+		if sRec.Code != http.StatusOK || !strings.Contains(sRec.Body.String(), `"count":1`) {
+			t.Fatalf("encrypted search for %q failed: status=%d body=%s", q, sRec.Code, sRec.Body.String())
+		}
+	}
+
+	// Login by email (blind index lookup) must work!
+	byEmail, err := st.GetUserByLogin(ctx, "MELONGUA@EXAMPLE.COM")
+	if err != nil || byEmail.ID != melon.ID {
+		t.Fatalf("blind-index email login lookup failed: %+v err=%v", byEmail, err)
+	}
+
+	// Lounge API decrypts transparently.
+	lReq := httptest.NewRequest(http.MethodGet, "/api/v1/lounge", nil)
+	for _, c := range cookies {
+		lReq.AddCookie(c)
+	}
+	lRec := httptest.NewRecorder()
+	srv.ServeHTTP(lRec, lReq)
+	if lRec.Code != http.StatusOK || !strings.Contains(lRec.Body.String(), "SecretDanmaku99") {
+		t.Fatalf("lounge API failed to decrypt: status=%d body=%s", lRec.Code, lRec.Body.String())
+	}
+
+	// 4. Per-account login brute-force lockout: 5 failures -> 6th returns 429 Too Many Requests.
+	for i := 0; i < 5; i++ {
+		badLogin := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"login":"Melongua","password":"WrongPassword!"}`))
+		badLogin.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, badLogin)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d: expected 401, got %d", i+1, rec.Code)
+		}
+	}
+	lockedReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"login":"melongua","password":"SecretPass123!"}`))
+	lockedReq.Header.Set("Content-Type", "application/json")
+	lockedRec := httptest.NewRecorder()
+	srv.ServeHTTP(lockedRec, lockedReq)
+	if lockedRec.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 after 5 failed attempts, got %d: %s", lockedRec.Code, lockedRec.Body.String())
 	}
 }

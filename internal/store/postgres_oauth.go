@@ -36,13 +36,21 @@ func (s *PostgresStore) ListUserIdentities(ctx context.Context, userID int64) ([
 		if err := rows.Scan(&ui.ID, &ui.UserID, &ui.Provider, &ui.ProviderUserID, &ui.ProviderUsername, &ui.ProviderEmail, &ui.AvatarURL, &ui.CreatedAt, &ui.UpdatedAt); err != nil {
 			return nil, err
 		}
+		if ui.ProviderEmail, err = s.dec(ui.ProviderEmail); err != nil {
+			return nil, err
+		}
 		out = append(out, ui)
 	}
 	return out, rows.Err()
 }
 
 func (s *PostgresStore) UpsertUserIdentity(ctx context.Context, ident *model.UserIdentity) error {
-	err := s.pool.QueryRow(ctx, `
+	plainEmail := strings.TrimSpace(ident.ProviderEmail)
+	encEmail, err := s.enc(plainEmail)
+	if err != nil {
+		return err
+	}
+	err = s.pool.QueryRow(ctx, `
 		INSERT INTO user_identities (user_id, provider, provider_user_id, provider_username, provider_email, avatar_url)
 		VALUES ($1, $2, $3, $4, $5, $6)
 		ON CONFLICT (user_id, provider) DO UPDATE
@@ -53,7 +61,7 @@ func (s *PostgresStore) UpsertUserIdentity(ctx context.Context, ident *model.Use
 		    updated_at = NOW()
 		RETURNING id, created_at, updated_at
 	`, ident.UserID, strings.ToLower(strings.TrimSpace(ident.Provider)), strings.TrimSpace(ident.ProviderUserID),
-		strings.TrimSpace(ident.ProviderUsername), strings.TrimSpace(ident.ProviderEmail), strings.TrimSpace(ident.AvatarURL)).
+		strings.TrimSpace(ident.ProviderUsername), encEmail, strings.TrimSpace(ident.AvatarURL)).
 		Scan(&ident.ID, &ident.CreatedAt, &ident.UpdatedAt)
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -61,6 +69,7 @@ func (s *PostgresStore) UpsertUserIdentity(ctx context.Context, ident *model.Use
 		}
 		return err
 	}
+	ident.ProviderEmail = plainEmail
 	return nil
 }
 

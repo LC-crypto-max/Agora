@@ -220,10 +220,21 @@ func (s *Server) handleAPIAuthLogin(w http.ResponseWriter, r *http.Request) {
 		s.writeJSON(w, http.StatusBadRequest, map[string]string{"error": "请输入账号和密码"})
 		return
 	}
+	if locked, wait := s.loginGuard.Check(login); locked {
+		mins := int(wait.Minutes()) + 1
+		s.writeJSON(w, http.StatusTooManyRequests, map[string]string{
+			"error": fmt.Sprintf("该账号连续输错密码次数过多，已临时保护锁定，请约 %d 分钟后再试", mins),
+		})
+		return
+	}
 	user, err := s.store.GetUserByLogin(r.Context(), login)
 	if err != nil || !auth.VerifyPassword(user.PasswordHash, payload.Password) {
 		if err != nil {
 			auth.VerifyDummyPassword(payload.Password)
+		}
+		s.loginGuard.RecordFailure(login)
+		if err == nil && user != nil && !strings.EqualFold(login, user.Username) {
+			s.loginGuard.RecordFailure(user.Username)
 		}
 		s.writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "账号或密码不正确"})
 		return
@@ -232,6 +243,7 @@ func (s *Server) handleAPIAuthLogin(w http.ResponseWriter, r *http.Request) {
 		s.writeJSON(w, http.StatusForbidden, map[string]string{"error": "账号已被停用"})
 		return
 	}
+	s.loginGuard.Reset(login, user.Username, user.Email)
 	rawToken, tokenHash, err := auth.NewSessionToken()
 	if err != nil {
 		s.writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "生成会话令牌失败"})

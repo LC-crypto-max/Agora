@@ -65,13 +65,22 @@ func (s *PostgresStore) Seed(ctx context.Context) error {
 	userIDs := make(map[string]int64, len(seedUsers))
 	for _, su := range seedUsers {
 		u := su.u
+		encEmail, err := s.enc(u.Email)
+		if err != nil {
+			return fmt.Errorf("encrypt seed user %s email: %w", u.Username, err)
+		}
+		encBio, err := s.enc(u.Bio)
+		if err != nil {
+			return fmt.Errorf("encrypt seed user %s bio: %w", u.Username, err)
+		}
+		emailHash := s.emailBlindIndex(u.Email)
 		var id int64
-		err := s.pool.QueryRow(ctx, `
-			INSERT INTO users (username, email, display_name, bio, role, password_hash, xp, checkin_streak, trust_level)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		err = s.pool.QueryRow(ctx, `
+			INSERT INTO users (username, email, email_hash, display_name, bio, role, password_hash, xp, checkin_streak, trust_level)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 			ON CONFLICT (username) DO UPDATE SET display_name = EXCLUDED.display_name
 			RETURNING id
-		`, u.Username, u.Email, u.DisplayName, u.Bio, u.Role, u.PasswordHash, su.xp, su.streak, su.trustLevel).Scan(&id)
+		`, u.Username, encEmail, emailHash, u.DisplayName, encBio, u.Role, u.PasswordHash, su.xp, su.streak, su.trustLevel).Scan(&id)
 		if err != nil {
 			return fmt.Errorf("seed user %s: %w", u.Username, err)
 		}

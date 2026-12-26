@@ -153,11 +153,17 @@ func (s *PostgresStore) VerifyAndConsumeEmailCode(ctx context.Context, email, pu
 }
 
 func (s *PostgresStore) UpdateUserEmailVerified(ctx context.Context, userID int64, email string) error {
+	plainEmail := strings.ToLower(strings.TrimSpace(email))
+	encEmail, err := s.enc(plainEmail)
+	if err != nil {
+		return err
+	}
+	emailHash := s.emailBlindIndex(plainEmail)
 	ct, err := s.pool.Exec(ctx, `
 		UPDATE users
-		SET email = $2, email_verified = TRUE, email_verified_at = NOW(), updated_at = NOW()
+		SET email = $2, email_hash = $3, email_verified = TRUE, email_verified_at = NOW(), updated_at = NOW()
 		WHERE id = $1
-	`, userID, strings.ToLower(strings.TrimSpace(email)))
+	`, userID, encEmail, emailHash)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return ErrConflict
@@ -181,10 +187,38 @@ func (s *PostgresStore) PurgeExpiredEmailCodes(ctx context.Context) (int64, erro
 // RevokeDemoSessions deletes active sessions of seeded demo accounts (@agora.local)
 // so default demo accounts are never left signed in or counted as real online users.
 func (s *PostgresStore) RevokeDemoSessions(ctx context.Context) (int64, error) {
-	ct, err := s.pool.Exec(ctx, `
-		DELETE FROM sessions
-		WHERE user_id IN (SELECT id FROM users WHERE LOWER(email) LIKE '%@agora.local')
+	rows, err := s.pool.Query(ctx, `
+		SELECT DISTINCT s.user_id, u.email
+		FROM sessions s
+		JOIN users u ON u.id = s.user_id
 	`)
+	if err != nil {
+		return 0, err
+	}
+	var demoIDs []int64
+	for rows.Next() {
+		var uid int64
+		var rawEmail string
+		if err := rows.Scan(&uid, &rawEmail); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		plain, decErr := s.dec(rawEmail)
+		if decErr != nil {
+			plain = rawEmail
+		}
+		if strings.HasSuffix(strings.ToLower(strings.TrimSpace(plain)), "@agora.local") {
+			demoIDs = append(demoIDs, uid)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	if len(demoIDs) == 0 {
+		return 0, nil
+	}
+	ct, err := s.pool.Exec(ctx, `DELETE FROM sessions WHERE user_id = ANY($1)`, demoIDs)
 	if err != nil {
 		return 0, err
 	}

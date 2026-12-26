@@ -47,6 +47,7 @@ type Server struct {
 	oauth        *oauth.Registry
 	mailer       *mailer.Service
 	filter       *moderation.Filter
+	loginGuard   *auth.LoginGuard
 	templates    map[string]*template.Template
 	assetVersion string
 	handler      http.Handler
@@ -111,6 +112,7 @@ func NewServerWithOptions(st store.Store, eng *search.Engine, reg *plugin.Regist
 		oauth:        oauthReg,
 		mailer:       mailSvc,
 		filter:       contentFilter,
+		loginGuard:   auth.NewLoginGuard(5, 15*time.Minute, 5*time.Minute),
 		templates:    tmpls,
 		assetVersion: computeAssetVersion(),
 	}

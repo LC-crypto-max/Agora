@@ -32,21 +32,64 @@ func (s *PostgresStore) SyncPostLinks(ctx context.Context, sourcePostID int64, t
 			resolved[id] = fmt.Sprintf("引用 #%d", id)
 		}
 	}
-	for _, q := range titleQueries {
-		q = strings.TrimSpace(q)
-		if q == "" {
-			continue
-		}
-		var tid int64
-		err := tx.QueryRow(ctx, `
-			SELECT id FROM posts
-			WHERE id <> $1 AND title ILIKE $2
-			ORDER BY is_featured DESC, like_count DESC, id ASC
-			LIMIT 1
-		`, sourcePostID, "%"+escapeLike(q)+"%").Scan(&tid)
-		if err == nil && tid > 0 {
-			if _, ok := resolved[tid]; !ok {
-				resolved[tid] = "双链 [[" + q + "]]"
+	if len(titleQueries) > 0 {
+		if s.EncryptionEnabled() {
+			type titleCandidate struct {
+				id    int64
+				title string
+			}
+			var cands []titleCandidate
+			cRows, cErr := tx.Query(ctx, `
+				SELECT id, title FROM posts
+				WHERE id <> $1
+				ORDER BY is_featured DESC, like_count DESC, id ASC
+				LIMIT 500
+			`, sourcePostID)
+			if cErr == nil {
+				for cRows.Next() {
+					var cid int64
+					var ctitle string
+					if cRows.Scan(&cid, &ctitle) == nil {
+						if plain, dErr := s.dec(ctitle); dErr == nil {
+							cands = append(cands, titleCandidate{id: cid, title: strings.ToLower(plain)})
+						}
+					}
+				}
+				cRows.Close()
+			}
+			for _, q := range titleQueries {
+				q = strings.TrimSpace(q)
+				if q == "" {
+					continue
+				}
+				ql := strings.ToLower(q)
+				for _, cand := range cands {
+					if strings.Contains(cand.title, ql) {
+						if _, ok := resolved[cand.id]; !ok {
+							resolved[cand.id] = "双链 [[" + q + "]]"
+						}
+						break
+					}
+				}
+			}
+		} else {
+			for _, q := range titleQueries {
+				q = strings.TrimSpace(q)
+				if q == "" {
+					continue
+				}
+				var tid int64
+				err := tx.QueryRow(ctx, `
+					SELECT id FROM posts
+					WHERE id <> $1 AND title ILIKE $2
+					ORDER BY is_featured DESC, like_count DESC, id ASC
+					LIMIT 1
+				`, sourcePostID, "%"+escapeLike(q)+"%").Scan(&tid)
+				if err == nil && tid > 0 {
+					if _, ok := resolved[tid]; !ok {
+						resolved[tid] = "双链 [[" + q + "]]"
+					}
+				}
 			}
 		}
 	}
@@ -85,6 +128,9 @@ func (s *PostgresStore) ListPostBacklinks(ctx context.Context, targetPostID int6
 		if err := rows.Scan(&b.SourcePostID, &b.SourceTitle, &b.SourcePostType, &b.CategoryName, &b.AuthorDisplayName, &b.Context, &b.CreatedAt); err != nil {
 			return nil, err
 		}
+		if b.SourceTitle, err = s.dec(b.SourceTitle); err != nil {
+			return nil, err
+		}
 		out = append(out, b)
 	}
 	return out, rows.Err()
@@ -118,6 +164,9 @@ func (s *PostgresStore) GetKnowledgeGraph(ctx context.Context, limit int) (model
 		var tags []string
 		var weight int
 		if err := rows.Scan(&id, &title, &pt, &cslug, &cname, &tags, &series, &weight); err != nil {
+			return graph, err
+		}
+		if title, err = s.dec(title); err != nil {
 			return graph, err
 		}
 		postSet[id] = true
@@ -209,18 +258,40 @@ func (s *PostgresStore) ListParagraphAnnotations(ctx context.Context, postID int
 		if err := rows.Scan(&a.ID, &a.PostID, &a.ParagraphKey, &a.QuoteText, &a.AuthorID, &a.AuthorUsername, &a.AuthorDisplayName, &a.AuthorXP, &a.Body, &a.CreatedAt); err != nil {
 			return nil, err
 		}
+		if a.QuoteText, err = s.dec(a.QuoteText); err != nil {
+			return nil, err
+		}
+		if a.Body, err = s.dec(a.Body); err != nil {
+			return nil, err
+		}
 		out = append(out, a)
 	}
 	return out, rows.Err()
 }
 
 func (s *PostgresStore) CreateParagraphAnnotation(ctx context.Context, ann *model.ParagraphAnnotation) error {
-	return s.pool.QueryRow(ctx, `
+	plainQuote := strings.TrimSpace(ann.QuoteText)
+	plainBody := strings.TrimSpace(ann.Body)
+	encQuote, err := s.enc(plainQuote)
+	if err != nil {
+		return err
+	}
+	encBody, err := s.enc(plainBody)
+	if err != nil {
+		return err
+	}
+	err = s.pool.QueryRow(ctx, `
 		INSERT INTO paragraph_annotations (post_id, paragraph_key, quote_text, author_id, body)
 		VALUES ($1, $2, $3, $4, $5)
 		RETURNING id, created_at
-	`, ann.PostID, strings.TrimSpace(ann.ParagraphKey), strings.TrimSpace(ann.QuoteText), ann.AuthorID, strings.TrimSpace(ann.Body)).
+	`, ann.PostID, strings.TrimSpace(ann.ParagraphKey), encQuote, ann.AuthorID, encBody).
 		Scan(&ann.ID, &ann.CreatedAt)
+	if err != nil {
+		return err
+	}
+	ann.QuoteText = plainQuote
+	ann.Body = plainBody
+	return nil
 }
 
 func (s *PostgresStore) DeleteParagraphAnnotation(ctx context.Context, annID, actorID int64, isAdmin bool) error {

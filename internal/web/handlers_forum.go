@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"math"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -1050,15 +1051,37 @@ func parseTagInput(raw string) []string {
 
 func sanitizeMediaURL(raw string) string {
 	raw = strings.TrimSpace(raw)
-	if raw == "" {
+	if raw == "" || len(raw) > 2048 {
 		return ""
 	}
 	if strings.HasPrefix(raw, "/static/") {
+		if strings.Contains(raw, "..") || strings.ContainsAny(raw, "\r\n\\") {
+			return ""
+		}
 		return raw
 	}
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.Host == "" {
+	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Host == "" || u.User != nil {
 		return ""
+	}
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	if host == "" || host == "localhost" ||
+		strings.HasSuffix(host, ".localhost") ||
+		strings.HasSuffix(host, ".local") ||
+		strings.HasSuffix(host, ".internal") {
+		return ""
+	}
+	// Block literal loopback, private, link-local, CGNAT, multicast, and cloud metadata IPs.
+	if addr, err := netip.ParseAddr(host); err == nil {
+		addr = addr.Unmap()
+		if addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast() ||
+			addr.IsLinkLocalMulticast() || addr.IsMulticast() || addr.IsUnspecified() {
+			return ""
+		}
+		cgnat := netip.MustParsePrefix("100.64.0.0/10")
+		if cgnat.Contains(addr) {
+			return ""
+		}
 	}
 	return u.String()
 }

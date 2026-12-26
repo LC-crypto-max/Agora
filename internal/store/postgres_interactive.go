@@ -84,7 +84,7 @@ func (s *PostgresStore) ListSeriesPosts(ctx context.Context, seriesName string) 
 
 	var posts []model.Post
 	for rows.Next() {
-		p, err := scanPostRow(rows)
+		p, err := s.scanPostRow(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -94,11 +94,19 @@ func (s *PostgresStore) ListSeriesPosts(ctx context.Context, seriesName string) 
 }
 
 func (s *PostgresStore) CreatePostRevision(ctx context.Context, rev *model.PostRevision) error {
+	encTitle, err := s.enc(rev.Title)
+	if err != nil {
+		return err
+	}
+	encBody, err := s.enc(rev.Body)
+	if err != nil {
+		return err
+	}
 	return s.pool.QueryRow(ctx, `
 		INSERT INTO post_revisions (post_id, editor_id, title, body, summary)
 		VALUES ($1, $2, $3, $4, $5)
 		RETURNING id, created_at
-	`, rev.PostID, rev.EditorID, rev.Title, rev.Body, strings.TrimSpace(rev.Summary)).
+	`, rev.PostID, rev.EditorID, encTitle, encBody, strings.TrimSpace(rev.Summary)).
 		Scan(&rev.ID, &rev.CreatedAt)
 }
 
@@ -124,6 +132,12 @@ func (s *PostgresStore) ListPostRevisions(ctx context.Context, postID int64, lim
 	for rows.Next() {
 		var r model.PostRevision
 		if err := rows.Scan(&r.ID, &r.PostID, &r.EditorID, &r.EditorUsername, &r.EditorDisplayName, &r.Title, &r.Body, &r.Summary, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+		if r.Title, err = s.dec(r.Title); err != nil {
+			return nil, err
+		}
+		if r.Body, err = s.dec(r.Body); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -199,6 +213,9 @@ func (s *PostgresStore) ListCommentsFiltered(ctx context.Context, filter model.C
 		); err != nil {
 			return nil, err
 		}
+		if cm.Body, err = s.dec(cm.Body); err != nil {
+			return nil, err
+		}
 		if acceptedID != nil && *acceptedID == cm.ID {
 			cm.IsAccepted = true
 		}
@@ -239,6 +256,9 @@ func (s *PostgresStore) ListCommentsFiltered(ctx context.Context, filter model.C
 			&sub.FloorNo, &sub.RootCommentID, &sub.ReplyToUserID, &sub.ReplyToUsername, &sub.ReplyToDisplayName,
 			&sub.IsOP, &sub.LikeCount, &sub.LikedByViewer, &sub.SubReplyCount, &sub.IsDeleted, &sub.Body, &sub.CreatedAt,
 		); err != nil {
+			return nil, err
+		}
+		if sub.Body, err = s.dec(sub.Body); err != nil {
 			return nil, err
 		}
 		if sub.RootCommentID != nil {
@@ -730,12 +750,22 @@ func (s *PostgresStore) CreateNotification(ctx context.Context, n *model.Notific
 	if n.ActorID != nil && *n.ActorID == n.UserID {
 		return nil
 	}
-	return s.pool.QueryRow(ctx, `
+	plainMsg := strings.TrimSpace(n.Message)
+	encMsg, err := s.enc(plainMsg)
+	if err != nil {
+		return err
+	}
+	err = s.pool.QueryRow(ctx, `
 		INSERT INTO notifications (user_id, actor_id, kind, post_id, comment_id, message)
 		VALUES ($1, $2, $3, $4, $5, $6)
 		RETURNING id, created_at
-	`, n.UserID, n.ActorID, n.Kind, n.PostID, n.CommentID, strings.TrimSpace(n.Message)).
+	`, n.UserID, n.ActorID, n.Kind, n.PostID, n.CommentID, encMsg).
 		Scan(&n.ID, &n.CreatedAt)
+	if err != nil {
+		return err
+	}
+	n.Message = plainMsg
+	return nil
 }
 
 func (s *PostgresStore) ListNotifications(ctx context.Context, userID int64, limit int) ([]model.Notification, error) {
@@ -763,6 +793,12 @@ func (s *PostgresStore) ListNotifications(ctx context.Context, userID int64, lim
 			&n.ID, &n.UserID, &n.ActorID, &n.ActorUsername, &n.ActorDisplayName,
 			&n.Kind, &n.PostID, &n.PostTitle, &n.CommentID, &n.Message, &n.IsRead, &n.CreatedAt,
 		); err != nil {
+			return nil, err
+		}
+		if n.PostTitle, err = s.dec(n.PostTitle); err != nil {
+			return nil, err
+		}
+		if n.Message, err = s.dec(n.Message); err != nil {
 			return nil, err
 		}
 		list = append(list, n)
@@ -925,12 +961,22 @@ func (s *PostgresStore) CreateReport(ctx context.Context, rep *model.Report) err
 	if rep.TargetType != "post" && rep.TargetType != "comment" {
 		return ErrForbidden
 	}
-	return s.pool.QueryRow(ctx, `
+	plainDetail := strings.TrimSpace(rep.Detail)
+	encDetail, err := s.enc(plainDetail)
+	if err != nil {
+		return err
+	}
+	err = s.pool.QueryRow(ctx, `
 		INSERT INTO reports (reporter_id, target_type, target_id, reason, detail)
 		VALUES ($1, $2, $3, $4, $5)
 		RETURNING id, status, created_at
-	`, rep.ReporterID, rep.TargetType, rep.TargetID, strings.TrimSpace(rep.Reason), strings.TrimSpace(rep.Detail)).
+	`, rep.ReporterID, rep.TargetType, rep.TargetID, strings.TrimSpace(rep.Reason), encDetail).
 		Scan(&rep.ID, &rep.Status, &rep.CreatedAt)
+	if err != nil {
+		return err
+	}
+	rep.Detail = plainDetail
+	return nil
 }
 
 func (s *PostgresStore) ListOpenReports(ctx context.Context, limit int) ([]model.Report, error) {
@@ -954,6 +1000,9 @@ func (s *PostgresStore) ListOpenReports(ctx context.Context, limit int) ([]model
 	for rows.Next() {
 		var r model.Report
 		if err := rows.Scan(&r.ID, &r.ReporterID, &r.ReporterUsername, &r.TargetType, &r.TargetID, &r.Reason, &r.Detail, &r.Status, &r.ResolvedBy, &r.ResolvedAt, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+		if r.Detail, err = s.dec(r.Detail); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
