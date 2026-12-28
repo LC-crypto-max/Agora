@@ -88,14 +88,29 @@ func (s *Server) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 		renderErr("请输入用户名/邮箱和密码。")
 		return
 	}
+	if locked, wait := s.loginGuard.Check(login); locked {
+		mins := int(wait.Minutes()) + 1
+		s.render(w, r, "login.html", http.StatusTooManyRequests, PageData{
+			Title: "登录 · Agora",
+			Nav:   "login",
+			Error: fmt.Sprintf("该账号连续输错密码次数过多，已临时保护锁定，请约 %d 分钟后再试。", mins),
+			Data:  loginViewData{Login: login, Next: nextURL, OAuthProviders: s.oauth.StatusList()},
+		})
+		return
+	}
 
 	user, err := s.store.GetUserByLogin(r.Context(), login)
 	if err != nil {
 		auth.VerifyDummyPassword(password)
+		s.loginGuard.RecordFailure(login)
 		renderErr("账号或密码不正确。")
 		return
 	}
 	if !auth.VerifyPassword(user.PasswordHash, password) {
+		s.loginGuard.RecordFailure(login)
+		if !strings.EqualFold(login, user.Username) {
+			s.loginGuard.RecordFailure(user.Username)
+		}
 		renderErr("账号或密码不正确。")
 		return
 	}
@@ -103,6 +118,7 @@ func (s *Server) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 		renderErr("该账号已被停用，请联系管理员。")
 		return
 	}
+	s.loginGuard.Reset(login, user.Username, user.Email)
 
 	if err := s.startSession(w, r, user); err != nil {
 		http.Error(w, "创建登录会话失败", http.StatusInternalServerError)

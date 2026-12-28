@@ -101,6 +101,9 @@ func (s *PostgresStore) ListLoungeMessages(ctx context.Context, limit int) ([]mo
 		if err := rows.Scan(&m.ID, &m.AuthorID, &m.AuthorUsername, &m.AuthorDisplayName, &m.AuthorXP, &m.Body, &m.IsDanmaku, &m.ColorTone, &m.CreatedAt); err != nil {
 			return nil, err
 		}
+		if m.Body, err = s.dec(m.Body); err != nil {
+			return nil, err
+		}
 		desc = append(desc, m)
 	}
 	if err := rows.Err(); err != nil {
@@ -121,11 +124,21 @@ func (s *PostgresStore) CreateLoungeMessage(ctx context.Context, msg *model.Loun
 		tone = "blue"
 	}
 	msg.ColorTone = tone
-	return s.pool.QueryRow(ctx, `
+	plainBody := strings.TrimSpace(msg.Body)
+	encBody, err := s.enc(plainBody)
+	if err != nil {
+		return err
+	}
+	err = s.pool.QueryRow(ctx, `
 		INSERT INTO lounge_messages (author_id, body, is_danmaku, color_tone)
 		VALUES ($1, $2, $3, $4)
 		RETURNING id, created_at
-	`, msg.AuthorID, strings.TrimSpace(msg.Body), msg.IsDanmaku, tone).Scan(&msg.ID, &msg.CreatedAt)
+	`, msg.AuthorID, encBody, msg.IsDanmaku, tone).Scan(&msg.ID, &msg.CreatedAt)
+	if err != nil {
+		return err
+	}
+	msg.Body = plainBody
+	return nil
 }
 
 func (s *PostgresStore) ListPredictions(ctx context.Context, viewerID int64, limit int) ([]model.Prediction, error) {
@@ -160,6 +173,12 @@ func (s *PostgresStore) ListPredictions(ctx context.Context, viewerID int64, lim
 		); err != nil {
 			return nil, err
 		}
+		if p.Title, err = s.dec(p.Title); err != nil {
+			return nil, err
+		}
+		if p.Description, err = s.dec(p.Description); err != nil {
+			return nil, err
+		}
 		computePredictionStats(&p)
 		out = append(out, p)
 	}
@@ -187,13 +206,29 @@ func (s *PostgresStore) CreatePrediction(ctx context.Context, pred *model.Predic
 	if pred.ClosesAt.IsZero() {
 		pred.ClosesAt = time.Now().Add(14 * 24 * time.Hour)
 	}
-	return s.pool.QueryRow(ctx, `
+	plainTitle := strings.TrimSpace(pred.Title)
+	plainDesc := strings.TrimSpace(pred.Description)
+	encTitle, err := s.enc(plainTitle)
+	if err != nil {
+		return err
+	}
+	encDesc, err := s.enc(plainDesc)
+	if err != nil {
+		return err
+	}
+	err = s.pool.QueryRow(ctx, `
 		INSERT INTO predictions (author_id, title, description, yes_label, no_label, closes_at)
 		VALUES ($1, $2, $3, $4, $5, $6)
 		RETURNING id, status, created_at
-	`, pred.AuthorID, strings.TrimSpace(pred.Title), strings.TrimSpace(pred.Description),
+	`, pred.AuthorID, encTitle, encDesc,
 		strings.TrimSpace(pred.YesLabel), strings.TrimSpace(pred.NoLabel), pred.ClosesAt).
 		Scan(&pred.ID, &pred.Status, &pred.CreatedAt)
+	if err != nil {
+		return err
+	}
+	pred.Title = plainTitle
+	pred.Description = plainDesc
+	return nil
 }
 
 func (s *PostgresStore) PlacePredictionBet(ctx context.Context, predictionID, userID int64, side string, amountXP int) (*model.Prediction, error) {
@@ -368,8 +403,14 @@ func (s *PostgresStore) ListTimeCapsules(ctx context.Context, viewerID int64, li
 		); err != nil {
 			return nil, err
 		}
+		if c.Title, err = s.dec(c.Title); err != nil {
+			return nil, err
+		}
 		if !now.Before(c.UnlockAt) {
 			c.IsUnlocked = true
+			if c.Body, err = s.dec(c.Body); err != nil {
+				return nil, err
+			}
 		} else {
 			c.DaysRemaining = int(math.Ceil(c.UnlockAt.Sub(now).Hours() / 24.0))
 			c.Body = "" // Never leak sealed capsule contents before unlock date!
@@ -380,12 +421,28 @@ func (s *PostgresStore) ListTimeCapsules(ctx context.Context, viewerID int64, li
 }
 
 func (s *PostgresStore) CreateTimeCapsule(ctx context.Context, cap *model.TimeCapsule) error {
-	return s.pool.QueryRow(ctx, `
+	plainTitle := strings.TrimSpace(cap.Title)
+	plainBody := strings.TrimSpace(cap.Body)
+	encTitle, err := s.enc(plainTitle)
+	if err != nil {
+		return err
+	}
+	encBody, err := s.enc(plainBody)
+	if err != nil {
+		return err
+	}
+	err = s.pool.QueryRow(ctx, `
 		INSERT INTO time_capsules (author_id, title, body, unlock_at)
 		VALUES ($1, $2, $3, $4)
 		RETURNING id, created_at
-	`, cap.AuthorID, strings.TrimSpace(cap.Title), strings.TrimSpace(cap.Body), cap.UnlockAt).
+	`, cap.AuthorID, encTitle, encBody, cap.UnlockAt).
 		Scan(&cap.ID, &cap.CreatedAt)
+	if err != nil {
+		return err
+	}
+	cap.Title = plainTitle
+	cap.Body = plainBody
+	return nil
 }
 
 func (s *PostgresStore) ToggleCapsuleWitness(ctx context.Context, capsuleID, userID int64) (bool, int, error) {

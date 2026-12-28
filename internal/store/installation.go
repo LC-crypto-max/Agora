@@ -49,6 +49,14 @@ func (s *PostgresStore) CheckAdmin(ctx context.Context) error {
 
 // BootstrapAdmin never promotes or overwrites an existing account.
 func (s *PostgresStore) BootstrapAdmin(ctx context.Context, username, email, hash string) error {
+	cleanUsername := strings.TrimSpace(username)
+	cleanEmail := strings.ToLower(strings.TrimSpace(email))
+	encEmail, err := s.enc(cleanEmail)
+	if err != nil {
+		return err
+	}
+	emailHash := s.emailBlindIndex(cleanEmail)
+
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -57,9 +65,9 @@ func (s *PostgresStore) BootstrapAdmin(ctx context.Context, username, email, has
 	if _, err = tx.Exec(ctx, `LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE`); err != nil {
 		return err
 	}
-	result, err := tx.Exec(ctx, `INSERT INTO users(username,email,display_name,role,password_hash)
-    SELECT $1,$2,$1,'admin',$3 WHERE NOT EXISTS (SELECT 1 FROM users WHERE role='admin')
-    ON CONFLICT DO NOTHING`, strings.ToLower(username), strings.ToLower(email), hash)
+	result, err := tx.Exec(ctx, `INSERT INTO users(username,email,email_hash,display_name,role,password_hash)
+    SELECT $1,$2,$3,$1,'admin',$4 WHERE NOT EXISTS (SELECT 1 FROM users WHERE role='admin')
+    ON CONFLICT DO NOTHING`, cleanUsername, encEmail, emailHash, hash)
 	if err != nil {
 		return err
 	}

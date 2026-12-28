@@ -831,6 +831,7 @@ kbd {
   transition: opacity 0.2s ease, transform 0.2s ease;
 }
 .toast-err { background: var(--danger); color: #fff; }
+.toast-warn { background: #b45309; color: #fff; }
 .toast-leave { opacity: 0; transform: translateY(8px); }
 .kb-active { outline: 2px solid var(--primary); outline-offset: -2px; border-radius: 10px; }
 

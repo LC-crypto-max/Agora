@@ -389,6 +389,15 @@ func (s *Server) handleToggleFollow(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if ok, wait := s.throttle.Allow(fmt.Sprintf("follow:%d:%d", u.ID, target.ID), 2, 10*time.Second); !ok {
+		hint := fmt.Sprintf("关注操作有点频繁，请稍等 %s 后再试", waitSecondsText(wait))
+		if wantsJSON(r) {
+			s.writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": hint})
+		} else {
+			s.redirectWithFlash(w, r, "/u/"+target.Username, "err", hint)
+		}
+		return
+	}
 	following, followers, err := s.store.ToggleFollow(r.Context(), u.ID, target.ID)
 	if err != nil {
 		if errors.Is(err, store.ErrForbidden) {
@@ -672,6 +681,14 @@ func (s *Server) handleRSSFeed(w http.ResponseWriter, r *http.Request) {
 func (s *Server) notifyUser(ctx context.Context, recipientID, actorID int64, kind string, postID, commentID *int64, message string) {
 	if recipientID <= 0 || recipientID == actorID {
 		return
+	}
+	// Deduplicate repeated follow notifications from the same user within 10 minutes
+	// so rapid follow/unfollow toggles never flood the recipient's inbox.
+	if kind == "follow" && actorID > 0 {
+		dedupKey := fmt.Sprintf("notify:follow:%d:%d", recipientID, actorID)
+		if !s.throttle.ShouldNotify(dedupKey, 10*time.Minute) {
+			return
+		}
 	}
 	var actorPtr *int64
 	if actorID > 0 {

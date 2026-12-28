@@ -7,17 +7,20 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/LC-crypto-max/agora/internal/crypto"
 	"github.com/LC-crypto-max/agora/internal/model"
 	"github.com/LC-crypto-max/agora/internal/ranking"
 )
 
 type PostgresStore struct {
 	pool          *pgxpool.Pool
+	cipher        *crypto.Box
 	pgTrgmEnabled atomic.Bool
 }
 
@@ -35,7 +38,7 @@ func NewPostgresStore(ctx context.Context, dsn string) (*PostgresStore, error) {
 		pool.Close()
 		return nil, fmt.Errorf("ping postgres: %w", err)
 	}
-	return &PostgresStore{pool: pool}, nil
+	return &PostgresStore{pool: pool, cipher: &crypto.Box{}}, nil
 }
 
 func (s *PostgresStore) Ping(ctx context.Context) error {
@@ -47,14 +50,29 @@ func (s *PostgresStore) Close() {
 }
 
 func (s *PostgresStore) CreateUser(ctx context.Context, user *model.User) error {
-	err := s.pool.QueryRow(ctx, `
-		INSERT INTO users (username, email, display_name, bio, role, password_hash)
-		VALUES ($1, $2, $3, $4, $5, $6)
+	username := strings.TrimSpace(user.Username)
+	plainEmail := strings.ToLower(strings.TrimSpace(user.Email))
+	plainBio := strings.TrimSpace(user.Bio)
+
+	encEmail, err := s.enc(plainEmail)
+	if err != nil {
+		return err
+	}
+	encBio, err := s.enc(plainBio)
+	if err != nil {
+		return err
+	}
+	emailHash := s.emailBlindIndex(plainEmail)
+
+	err = s.pool.QueryRow(ctx, `
+		INSERT INTO users (username, email, email_hash, display_name, bio, role, password_hash)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		RETURNING id, xp, checkin_streak, trust_level, created_at, updated_at
-	`, strings.ToLower(strings.TrimSpace(user.Username)),
-		strings.ToLower(strings.TrimSpace(user.Email)),
+	`, username,
+		encEmail,
+		emailHash,
 		strings.TrimSpace(user.DisplayName),
-		strings.TrimSpace(user.Bio),
+		encBio,
 		defaultRole(user.Role),
 		user.PasswordHash,
 	).Scan(&user.ID, &user.XP, &user.CheckInStreak, &user.TrustLevel, &user.CreatedAt, &user.UpdatedAt)
@@ -64,6 +82,9 @@ func (s *PostgresStore) CreateUser(ctx context.Context, user *model.User) error 
 		}
 		return err
 	}
+	user.Username = username
+	user.Email = plainEmail
+	user.Bio = plainBio
 	return nil
 }
 
@@ -90,14 +111,18 @@ func (s *PostgresStore) GetUserByUsername(ctx context.Context, username string) 
 }
 
 func (s *PostgresStore) GetUserByLogin(ctx context.Context, login string) (*model.User, error) {
+	trimmed := strings.TrimSpace(login)
+	emailHash := s.emailBlindIndex(trimmed)
 	return s.scanUser(s.pool.QueryRow(ctx, `
 		SELECT u.id, u.username, u.email, u.email_verified, u.email_verified_at, u.display_name, u.bio, u.role, u.is_banned, u.banned_reason, u.banned_at,
 		       u.password_hash, u.xp, u.checkin_streak, u.last_checkin_date, u.trust_level, u.created_at, u.updated_at,
 		       0, 0
 		FROM users u
-		WHERE LOWER(u.username) = LOWER($1) OR LOWER(u.email) = LOWER($1)
+		WHERE LOWER(u.username) = LOWER($1)
+		   OR ($2 <> '' AND u.email_hash = $2)
+		   OR LOWER(u.email) = LOWER($1)
 		LIMIT 1
-	`, strings.TrimSpace(login)))
+	`, trimmed, emailHash))
 }
 
 func (s *PostgresStore) scanUser(row pgx.Row) (*model.User, error) {
@@ -114,15 +139,25 @@ func (s *PostgresStore) scanUser(row pgx.Row) (*model.User, error) {
 		}
 		return nil, err
 	}
+	if u.Email, err = s.dec(u.Email); err != nil {
+		return nil, err
+	}
+	if u.Bio, err = s.dec(u.Bio); err != nil {
+		return nil, err
+	}
 	return &u, nil
 }
 
 func (s *PostgresStore) UpdateUserProfile(ctx context.Context, userID int64, displayName, bio string) error {
+	encBio, err := s.enc(strings.TrimSpace(bio))
+	if err != nil {
+		return err
+	}
 	ct, err := s.pool.Exec(ctx, `
 		UPDATE users
 		SET display_name = $2, bio = $3, updated_at = NOW()
 		WHERE id = $1
-	`, userID, strings.TrimSpace(displayName), strings.TrimSpace(bio))
+	`, userID, strings.TrimSpace(displayName), encBio)
 	if err != nil {
 		return err
 	}
@@ -232,6 +267,12 @@ func (s *PostgresStore) ListUsers(ctx context.Context, limit int) ([]model.User,
 			&u.XP, &u.CheckInStreak, &u.LastCheckInDate, &u.TrustLevel,
 			&u.CreatedAt, &u.UpdatedAt, &u.PostCount, &u.CommentCount,
 		); err != nil {
+			return nil, err
+		}
+		if u.Email, err = s.dec(u.Email); err != nil {
+			return nil, err
+		}
+		if u.Bio, err = s.dec(u.Bio); err != nil {
 			return nil, err
 		}
 		users = append(users, u)
@@ -421,7 +462,7 @@ func (s *PostgresStore) ListPosts(ctx context.Context, filter model.PostFilter) 
 	var posts []model.Post
 	for rows.Next() {
 		var latest *model.LatestReply
-		p, err := scanPostRow(rows, &latest)
+		p, err := s.scanPostRow(rows, &latest)
 		p.LatestReply = latest
 		if err != nil {
 			return nil, 0, err
@@ -472,7 +513,7 @@ func (s *PostgresStore) GetPostByID(ctx context.Context, id int64, viewerID int6
 		JOIN users u ON u.id = p.author_id
 		WHERE p.id = $1
 	`, id, viewerID)
-	p, err := scanPostRow(row)
+	p, err := s.scanPostRow(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
@@ -489,21 +530,47 @@ func (s *PostgresStore) CreatePost(ctx context.Context, post *model.Post) error 
 	tags := normalizeTags(post.Tags)
 	post.Tags = tags
 	post.PostType = defaultPostType(post.PostType)
+	title := strings.TrimSpace(post.Title)
+	body := strings.TrimSpace(post.Body)
+	encTitle, err := s.enc(title)
+	if err != nil {
+		return err
+	}
+	encBody, err := s.enc(body)
+	if err != nil {
+		return err
+	}
 	hot := ranking.HotGravityScore(0, 0, 0, 0, post.IsFeatured, post.PostType, time.Now(), time.Now())
-	return s.pool.QueryRow(ctx, `
+	err = s.pool.QueryRow(ctx, `
 		INSERT INTO posts (category_id, author_id, post_type, cover_url, series_name, pro_label, con_label, bounty_xp, title, body, tags, is_pinned, is_featured, hot_score)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 		RETURNING id, created_at, updated_at, last_activity_at
 	`, post.CategoryID, post.AuthorID, post.PostType, strings.TrimSpace(post.CoverURL), strings.TrimSpace(post.SeriesName),
 		strings.TrimSpace(post.ProLabel), strings.TrimSpace(post.ConLabel), post.BountyXP,
-		strings.TrimSpace(post.Title), strings.TrimSpace(post.Body), tags, post.IsPinned, post.IsFeatured, hot).
+		encTitle, encBody, tags, post.IsPinned, post.IsFeatured, hot).
 		Scan(&post.ID, &post.CreatedAt, &post.UpdatedAt, &post.LastActivityAt)
+	if err != nil {
+		return err
+	}
+	post.Title = title
+	post.Body = body
+	return nil
 }
 
 func (s *PostgresStore) UpdatePost(ctx context.Context, post *model.Post) error {
 	tags := normalizeTags(post.Tags)
 	post.Tags = tags
 	post.PostType = defaultPostType(post.PostType)
+	title := strings.TrimSpace(post.Title)
+	body := strings.TrimSpace(post.Body)
+	encTitle, err := s.enc(title)
+	if err != nil {
+		return err
+	}
+	encBody, err := s.enc(body)
+	if err != nil {
+		return err
+	}
 	ct, err := s.pool.Exec(ctx, `
 		UPDATE posts
 		SET category_id = $2, post_type = $3, cover_url = $4, series_name = $5,
@@ -511,13 +578,15 @@ func (s *PostgresStore) UpdatePost(ctx context.Context, post *model.Post) error 
 		WHERE id = $1
 	`, post.ID, post.CategoryID, post.PostType, strings.TrimSpace(post.CoverURL), strings.TrimSpace(post.SeriesName),
 		strings.TrimSpace(post.ProLabel), strings.TrimSpace(post.ConLabel),
-		strings.TrimSpace(post.Title), strings.TrimSpace(post.Body), tags)
+		encTitle, encBody, tags)
 	if err != nil {
 		return err
 	}
 	if ct.RowsAffected() == 0 {
 		return ErrNotFound
 	}
+	post.Title = title
+	post.Body = body
 	_ = s.RefreshPostHotScore(ctx, post.ID)
 	return nil
 }
@@ -654,7 +723,7 @@ func (s *PostgresStore) ListPostsByAuthor(ctx context.Context, authorID int64, l
 
 	var posts []model.Post
 	for rows.Next() {
-		p, err := scanPostRow(rows)
+		p, err := s.scanPostRow(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -687,6 +756,12 @@ func (s *PostgresStore) GetCommentByID(ctx context.Context, id int64) (*model.Co
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
 		}
+		return nil, err
+	}
+	if cm.PostTitle, err = s.dec(cm.PostTitle); err != nil {
+		return nil, err
+	}
+	if cm.Body, err = s.dec(cm.Body); err != nil {
 		return nil, err
 	}
 	return &cm, nil
@@ -742,15 +817,21 @@ func (s *PostgresStore) CreateComment(ctx context.Context, comment *model.Commen
 
 	comment.FloorNo = floorNo
 	comment.Stance = defaultStance(comment.Stance)
+	plainBody := strings.TrimSpace(comment.Body)
+	encBody, err := s.enc(plainBody)
+	if err != nil {
+		return err
+	}
 	err = tx.QueryRow(ctx, `
 		INSERT INTO comments (post_id, author_id, body, floor_no, root_comment_id, reply_to_user_id, is_op, stance)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		RETURNING id, created_at
-	`, comment.PostID, comment.AuthorID, strings.TrimSpace(comment.Body), floorNo, comment.RootCommentID, comment.ReplyToUserID, isOP, comment.Stance).
+	`, comment.PostID, comment.AuthorID, encBody, floorNo, comment.RootCommentID, comment.ReplyToUserID, isOP, comment.Stance).
 		Scan(&comment.ID, &comment.CreatedAt)
 	if err != nil {
 		return err
 	}
+	comment.Body = plainBody
 
 	if comment.RootCommentID != nil {
 		if _, err := tx.Exec(ctx, `
@@ -873,6 +954,12 @@ func (s *PostgresStore) ListCommentsByAuthor(ctx context.Context, authorID int64
 		); err != nil {
 			return nil, err
 		}
+		if cm.PostTitle, err = s.dec(cm.PostTitle); err != nil {
+			return nil, err
+		}
+		if cm.Body, err = s.dec(cm.Body); err != nil {
+			return nil, err
+		}
 		comments = append(comments, cm)
 	}
 	return comments, rows.Err()
@@ -881,6 +968,10 @@ func (s *PostgresStore) ListCommentsByAuthor(ctx context.Context, authorID int64
 func (s *PostgresStore) SearchCandidates(ctx context.Context, rawQuery string, terms []string, categorySlug string, limit int) ([]model.SearchDocument, model.CorpusStats, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 200
+	}
+
+	if s.EncryptionEnabled() {
+		return s.searchCandidatesEncrypted(ctx, rawQuery, terms, categorySlug, limit)
 	}
 
 	stats := model.CorpusStats{PgTrgmEnabled: s.pgTrgmEnabled.Load()}
@@ -966,7 +1057,7 @@ func (s *PostgresStore) SearchCandidates(ctx context.Context, rawQuery string, t
 	for rows.Next() {
 		var d model.SearchDocument
 		var commentsText string
-		p, err := scanPostRow(rows, &commentsText)
+		p, err := s.scanPostRow(rows, &commentsText)
 		if err != nil {
 			return nil, stats, err
 		}
@@ -975,6 +1066,136 @@ func (s *PostgresStore) SearchCandidates(ctx context.Context, rawQuery string, t
 		docs = append(docs, d)
 	}
 	return docs, stats, rows.Err()
+}
+
+// searchCandidatesEncrypted decrypts candidate posts & comments in application memory
+// and performs case-insensitive bilingual matching so BM25F/BM25/Recent rankers work
+// seamlessly while PostgreSQL stores only AES-256-GCM ciphertext.
+func (s *PostgresStore) searchCandidatesEncrypted(ctx context.Context, rawQuery string, terms []string, categorySlug string, limit int) ([]model.SearchDocument, model.CorpusStats, error) {
+	stats := model.CorpusStats{PgTrgmEnabled: s.pgTrgmEnabled.Load(), AvgTitleLen: 12, AvgBodyLen: 120, AvgCommentLen: 80}
+	trimmed := strings.TrimSpace(rawQuery)
+	if trimmed == "" {
+		return nil, stats, nil
+	}
+
+	needles := make([]string, 0, len(terms)+1)
+	seen := make(map[string]struct{}, len(terms)+1)
+	addNeedle := func(t string) {
+		t = strings.ToLower(strings.TrimSpace(t))
+		if t == "" {
+			return
+		}
+		if _, ok := seen[t]; ok {
+			return
+		}
+		seen[t] = struct{}{}
+		needles = append(needles, t)
+	}
+	addNeedle(trimmed)
+	for _, t := range terms {
+		addNeedle(t)
+	}
+
+	whereClause := "1=1"
+	var args []any
+	if categorySlug != "" {
+		args = append(args, categorySlug)
+		whereClause = "c.slug = $1"
+	}
+	const maxScan = 2000
+	args = append(args, maxScan)
+
+	sqlQuery := fmt.Sprintf(`
+		SELECT p.id, p.category_id, c.slug, c.name,
+		       p.author_id, u.username, u.display_name, u.role, u.xp, u.trust_level,
+		       p.post_type, p.cover_url, p.series_name, p.pro_label, p.con_label, p.bounty_xp, p.bounty_awarded,
+		       p.title, p.body, p.tags, p.view_count, p.like_count, p.comment_count,
+		       p.bookmark_count, p.reaction_count, p.hot_score,
+		       p.is_pinned, p.is_locked, p.is_featured, p.accepted_comment_id,
+		       FALSE, FALSE,
+		       p.created_at, p.updated_at, p.last_activity_at,
+		       COALESCE((SELECT ARRAY_AGG(cm.body ORDER BY cm.created_at ASC) FROM comments cm WHERE cm.post_id = p.id AND NOT cm.is_deleted), '{}')
+		FROM posts p
+		JOIN categories c ON c.id = p.category_id
+		JOIN users u ON u.id = p.author_id
+		WHERE %s
+		ORDER BY p.last_activity_at DESC
+		LIMIT $%d
+	`, whereClause, len(args))
+
+	rows, err := s.pool.Query(ctx, sqlQuery, args...)
+	if err != nil {
+		return nil, stats, err
+	}
+	defer rows.Close()
+
+	var docs []model.SearchDocument
+	var sumTitle, sumBody, sumComment float64
+	scanned := 0
+
+	for rows.Next() {
+		var rawComments []string
+		p, err := s.scanPostRow(rows, &rawComments)
+		if err != nil {
+			return nil, stats, err
+		}
+		decComments := make([]string, 0, len(rawComments))
+		for _, rc := range rawComments {
+			plain, err := s.dec(rc)
+			if err != nil {
+				return nil, stats, err
+			}
+			if plain != "" {
+				decComments = append(decComments, plain)
+			}
+		}
+		commentsText := strings.Join(decComments, "\n")
+
+		scanned++
+		sumTitle += float64(max(utf8.RuneCountInString(p.Title), 1))
+		sumBody += float64(max(utf8.RuneCountInString(p.Body), 1))
+		sumComment += float64(max(utf8.RuneCountInString(commentsText), 1))
+
+		if len(docs) >= limit {
+			continue
+		}
+
+		titleL := strings.ToLower(p.Title)
+		bodyL := strings.ToLower(p.Body)
+		tagsL := strings.ToLower(strings.Join(p.Tags, " "))
+		catL := strings.ToLower(p.CategoryName + " " + p.CategorySlug)
+		authorL := strings.ToLower(p.AuthorUsername + " " + p.AuthorDisplayName)
+		commentsL := strings.ToLower(commentsText)
+
+		matched := false
+		for _, n := range needles {
+			if strings.Contains(titleL, n) ||
+				strings.Contains(bodyL, n) ||
+				strings.Contains(tagsL, n) ||
+				strings.Contains(catL, n) ||
+				strings.Contains(authorL, n) ||
+				strings.Contains(commentsL, n) {
+				matched = true
+				break
+			}
+		}
+		if matched {
+			docs = append(docs, model.SearchDocument{
+				Post:         p,
+				CommentsText: commentsText,
+			})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, stats, err
+	}
+	if scanned > 0 {
+		stats.TotalDocs = scanned
+		stats.AvgTitleLen = sumTitle / float64(scanned)
+		stats.AvgBodyLen = sumBody / float64(scanned)
+		stats.AvgCommentLen = sumComment / float64(scanned)
+	}
+	return docs, stats, nil
 }
 
 func (s *PostgresStore) CreateModerationLog(ctx context.Context, entry *model.ModerationLog) error {
@@ -1030,7 +1251,7 @@ type postScanner interface {
 	Scan(dest ...any) error
 }
 
-func scanPostRow(row postScanner, extra ...any) (model.Post, error) {
+func (s *PostgresStore) scanPostRow(row postScanner, extra ...any) (model.Post, error) {
 	var p model.Post
 	dest := []any{
 		&p.ID, &p.CategoryID, &p.CategorySlug, &p.CategoryName,
@@ -1042,8 +1263,17 @@ func scanPostRow(row postScanner, extra ...any) (model.Post, error) {
 		&p.LikedByViewer, &p.BookmarkedByViewer,
 		&p.CreatedAt, &p.UpdatedAt, &p.LastActivityAt,
 	}
-	err := row.Scan(append(dest, extra...)...)
-	return p, err
+	if err := row.Scan(append(dest, extra...)...); err != nil {
+		return p, err
+	}
+	var err error
+	if p.Title, err = s.dec(p.Title); err != nil {
+		return p, err
+	}
+	if p.Body, err = s.dec(p.Body); err != nil {
+		return p, err
+	}
+	return p, nil
 }
 
 func defaultRole(role string) string {

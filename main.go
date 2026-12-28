@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/LC-crypto-max/agora/internal/cache"
+	"github.com/LC-crypto-max/agora/internal/crypto"
 	"github.com/LC-crypto-max/agora/internal/mailer"
 	"github.com/LC-crypto-max/agora/internal/moderation"
 	"github.com/LC-crypto-max/agora/internal/oauth"
@@ -31,6 +32,7 @@ func main() {
 	dsn := flag.String("dsn", os.Getenv("DATABASE_URL"), "PostgreSQL 连接字符串（也可通过 DATABASE_URL 环境变量提供）")
 	seed := flag.Bool("seed", false, "首次启动时自动写入演示版块、示例账号与中英文帖子")
 	migrateOnly := flag.Bool("migrate-only", false, "仅执行数据库迁移与可选种子数据后退出")
+	encryptExisting := flag.Bool("encrypt-existing", false, "使用 AGORA_DATA_KEY 幂等加密数据库中的存量明文数据后退出")
 	initAdmin := flag.String("init-admin", "", "初始化首位管理员的用户名，密码从标准输入读取")
 	adminEmail := flag.String("admin-email", "", "初始化管理员邮箱")
 	flag.Parse()
@@ -39,8 +41,13 @@ func main() {
 	logger := newLogger(envMode, os.Getenv("AGORA_LOG_FORMAT"), os.Getenv("AGORA_LOG_LEVEL"))
 	slog.SetDefault(logger)
 
-	if flag.NArg() != 0 || (*initAdmin != "" && (*seed || *migrateOnly)) || (*initAdmin == "") != (*adminEmail == "") {
-		logger.Error("参数错误：初始化管理员须同时指定 -init-admin 和 -admin-email，且不能与 -seed 或 -migrate-only 同用")
+	if flag.NArg() != 0 || (*initAdmin != "" && (*seed || *migrateOnly || *encryptExisting)) || (*initAdmin == "") != (*adminEmail == "") {
+		logger.Error("参数错误：初始化管理员须同时指定 -init-admin 和 -admin-email，且不能与 -seed / -migrate-only / -encrypt-existing 同用")
+		os.Exit(1)
+	}
+	dataBox, err := crypto.ParseKey(os.Getenv("AGORA_DATA_KEY"))
+	if err != nil {
+		logger.Error("数据加密密钥校验失败", "error", err)
 		os.Exit(1)
 	}
 	allowNonLoopback := strings.EqualFold(strings.TrimSpace(os.Getenv("AGORA_ALLOW_NON_LOOPBACK")), "1") ||
@@ -66,6 +73,7 @@ func main() {
 		os.Exit(1)
 	}
 	defer st.Close()
+	st.SetCipher(dataBox)
 
 	migCtx, migCancel := context.WithTimeout(context.Background(), 20*time.Second)
 	if err := st.Migrate(migCtx); err != nil {
@@ -86,6 +94,18 @@ func main() {
 		}
 	}
 	migCancel()
+
+	if *encryptExisting {
+		encCtx, encCancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		n, err := st.EncryptExistingData(encCtx)
+		encCancel()
+		if err != nil {
+			logger.Error("存量数据加密失败", "error", err)
+			os.Exit(1)
+		}
+		logger.Info("存量数据加密已完成", "rows_encrypted", n)
+		return
+	}
 
 	if *migrateOnly {
 		logger.Info("数据库迁移与初始化已完成")
@@ -179,6 +199,7 @@ func main() {
 			"env", envMode,
 			"public_origin", opts.PublicOrigin,
 			"registration_closed", opts.RegistrationClosed,
+			"data_encryption", dataBox.Enabled(),
 		)
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("HTTP 服务异常退出", "error", err)

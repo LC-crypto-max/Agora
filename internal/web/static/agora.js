@@ -233,8 +233,15 @@
       btn.disabled = true;
       try {
         const resp = await fetch(form.action, { method: 'POST', headers: FETCH_HEADERS });
-        if (!resp.ok) throw new Error();
-        const data = await resp.json();
+        const data = await resp.json().catch(() => ({}));
+        if (resp.status === 429) {
+          toast(data.error || '操作有点频繁，请稍候再试', 'warn');
+          return;
+        }
+        if (!resp.ok) {
+          toast(data.error || '关注操作失败', 'err');
+          return;
+        }
         const lbl = btn.querySelector('[data-follow-label]');
         if (lbl) lbl.textContent = data.following ? '已关注' : '＋ 关注';
         btn.classList.toggle('btn-ghost', Boolean(data.following));
@@ -1277,6 +1284,8 @@
     let loaded = false;
     let laneCursor = 0;
     let cachedMessages = [];
+    const seenMsgIDs = new Set();
+    let sending = false;
     let danmakuOn = localStorage.getItem('agora:danmaku') === '1';
 
     function syncDanmakuUI() {
@@ -1301,6 +1310,12 @@
 
     function appendMessage(msg) {
       if (!listEl || !msg) return;
+      if (msg.id) {
+        if (seenMsgIDs.has(msg.id)) return;
+        seenMsgIDs.add(msg.id);
+      }
+      const emptyPlaceholder = listEl.querySelector('p.muted');
+      if (emptyPlaceholder) emptyPlaceholder.remove();
       const row = document.createElement('div');
       row.className = `lounge-msg tone-${msg.color_tone || 'blue'}`;
       const who = document.createElement('strong');
@@ -1330,6 +1345,7 @@
         const data = await resp.json();
         cachedMessages = data.messages || [];
         updateOnlineCount(typeof data.online === 'number' ? data.online : 0);
+        seenMsgIDs.clear();
         if (listEl) {
           listEl.innerHTML = '';
           if (cachedMessages.length === 0) {
@@ -1373,8 +1389,12 @@
 
     form?.addEventListener('submit', async e => {
       e.preventDefault();
+      if (sending) return;
       const text = input?.value.trim();
       if (!text) return;
+      const submitBtn = form.querySelector('button[type="submit"]');
+      sending = true;
+      if (submitBtn) submitBtn.disabled = true;
       try {
         const resp = await fetch('/api/v1/lounge', {
           method: 'POST',
@@ -1386,6 +1406,10 @@
           }),
         });
         const data = await resp.json().catch(() => ({}));
+        if (resp.status === 429) {
+          toast(data.error || '发言有点快，请稍候再试', 'warn');
+          return;
+        }
         if (!resp.ok) {
           toast(data.error || (resp.status === 401 ? '请先登录后再发言' : '发送失败，请重试'), 'err');
           return;
@@ -1393,6 +1417,9 @@
         input.value = '';
       } catch {
         toast('网络异常，发送失败', 'err');
+      } finally {
+        sending = false;
+        if (submitBtn) submitBtn.disabled = false;
       }
     });
 
@@ -1402,8 +1429,14 @@
 
     window.__agoraOnLoungeMessage = (msg, online) => {
       if (typeof online === 'number') updateOnlineCount(online);
+      if (!msg) return;
+      if (msg.id && seenMsgIDs.has(msg.id)) return;
       cachedMessages.push(msg);
-      if (loaded) appendMessage(msg);
+      if (loaded) {
+        appendMessage(msg);
+      } else if (msg.id) {
+        seenMsgIDs.add(msg.id);
+      }
       if (msg.is_danmaku) fireDanmaku(msg);
     };
 

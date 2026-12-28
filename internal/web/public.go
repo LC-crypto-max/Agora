@@ -172,6 +172,11 @@ func (s *Server) protect(next http.Handler) http.Handler {
 			return
 		}
 		if r.Method == http.MethodPost {
+			isBearerAPI := strings.HasPrefix(r.URL.Path, "/api/v1/") && (r.URL.Path == "/api/v1/auth/login" || strings.HasPrefix(strings.ToLower(r.Header.Get("Authorization")), "bearer "))
+			if !isBearerAPI && strings.EqualFold(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")), "cross-site") {
+				http.Error(w, "禁止跨站表单提交，请刷新页面后重试", http.StatusForbidden)
+				return
+			}
 			const maxBody = 256 << 10
 			if r.ContentLength > maxBody {
 				http.Error(w, "表单过大", http.StatusRequestEntityTooLarge)

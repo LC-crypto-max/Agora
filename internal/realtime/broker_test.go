@@ -1,6 +1,7 @@
 package realtime
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 )
@@ -72,5 +73,48 @@ func TestBrokerOnlineUserPresenceDeduplicatesAndExcludesGuests(t *testing.T) {
 	unsubDemo()
 	if b.OnlineUserCount() != 0 {
 		t.Fatalf("expected 0 online after everyone disconnects, got %d", b.OnlineUserCount())
+	}
+}
+
+func TestBrokerPgNotificationSkipsSelfOriginEcho(t *testing.T) {
+	b := NewBroker(nil)
+	ch, unsub := b.Subscribe("lounge")
+	defer unsub()
+
+	// Self-originated echo from pg_notify must be ignored (already dispatched locally).
+	selfRaw, err := json.Marshal(Message{
+		Channel:  "lounge",
+		Event:    "lounge_msg",
+		OriginID: b.instanceID,
+		Data:     map[string]any{"body": "echo"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.handlePgNotification(string(selfRaw))
+	select {
+	case got := <-ch:
+		t.Fatalf("expected self-origin echo to be skipped, got %+v", got)
+	case <-time.After(60 * time.Millisecond):
+	}
+
+	// Foreign-origin notification from another node must be dispatched.
+	foreignRaw, err := json.Marshal(Message{
+		Channel:  "lounge",
+		Event:    "lounge_msg",
+		OriginID: "remote-instance-01",
+		Data:     map[string]any{"body": "from-peer"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.handlePgNotification(string(foreignRaw))
+	select {
+	case got := <-ch:
+		if got.Event != "lounge_msg" || got.OriginID != "" {
+			t.Fatalf("unexpected foreign message: %+v", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for foreign-origin message")
 	}
 }

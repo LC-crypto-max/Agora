@@ -2,6 +2,8 @@ package realtime
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"log/slog"
 	"sync"
@@ -20,6 +22,7 @@ type Message struct {
 	Data      map[string]any    `json:"data,omitempty"`
 	Meta      map[string]string `json:"meta,omitempty"`
 	Timestamp time.Time         `json:"timestamp"`
+	OriginID  string            `json:"origin_id,omitempty"`
 }
 
 // Broker fans out real-time messages to subscribed SSE clients across channels
@@ -30,6 +33,7 @@ type Broker struct {
 	onlineUsers map[int64]int // userID -> active SSE connection count
 	pool        *pgxpool.Pool
 	logger      *slog.Logger
+	instanceID  string
 	closed      bool
 }
 
@@ -37,10 +41,13 @@ func NewBroker(logger *slog.Logger) *Broker {
 	if logger == nil {
 		logger = slog.Default()
 	}
+	var idBuf [8]byte
+	_, _ = rand.Read(idBuf[:])
 	return &Broker{
 		subs:        make(map[string]map[chan Message]struct{}),
 		onlineUsers: make(map[int64]int),
 		logger:      logger,
+		instanceID:  hex.EncodeToString(idBuf[:]),
 	}
 }
 
@@ -155,6 +162,7 @@ func (b *Broker) PublishWithNotify(ctx context.Context, msg Message) {
 	if pool == nil {
 		return
 	}
+	msg.OriginID = b.instanceID
 	raw, err := json.Marshal(msg)
 	if err != nil || len(raw) > 7500 {
 		return
@@ -244,10 +252,19 @@ func (b *Broker) listenOnce(ctx context.Context, dsn string) error {
 		if err != nil {
 			return err
 		}
-		var msg Message
-		if err := json.Unmarshal([]byte(notif.Payload), &msg); err != nil {
-			continue
-		}
-		b.dispatchLocal(msg)
+		b.handlePgNotification(notif.Payload)
 	}
+}
+
+func (b *Broker) handlePgNotification(payload string) {
+	var msg Message
+	if err := json.Unmarshal([]byte(payload), &msg); err != nil {
+		return
+	}
+	// Skip self-originated echoes because PublishWithNotify already delivered locally.
+	if msg.OriginID != "" && msg.OriginID == b.instanceID {
+		return
+	}
+	msg.OriginID = ""
+	b.dispatchLocal(msg)
 }
