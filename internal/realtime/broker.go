@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"log/slog"
+	"sort"
 	"sync"
 	"time"
 
@@ -25,17 +26,34 @@ type Message struct {
 	OriginID  string            `json:"origin_id,omitempty"`
 }
 
+// OnlineUser is a lightweight public summary of an authenticated human currently online.
+type OnlineUser struct {
+	ID          int64  `json:"id"`
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+}
+
+type presenceEntry struct {
+	user         OnlineUser
+	conns        int
+	offlineTimer *time.Timer
+}
+
 // Broker fans out real-time messages to subscribed SSE clients across channels
-// and tracks deduplicated real logged-in online users (excluding guests and demo/bot accounts).
+// and tracks deduplicated real logged-in online users (excluding guests and demo/bot accounts)
+// with a configurable disconnect grace period so normal page navigations never cause count flicker.
 type Broker struct {
 	mu          sync.RWMutex
 	subs        map[string]map[chan Message]struct{}
-	onlineUsers map[int64]int // userID -> active SSE connection count
+	onlineUsers map[int64]*presenceEntry
+	gracePeriod time.Duration
 	pool        *pgxpool.Pool
 	logger      *slog.Logger
 	instanceID  string
 	closed      bool
 }
+
+const defaultDisconnectGrace = 8 * time.Second
 
 func NewBroker(logger *slog.Logger) *Broker {
 	if logger == nil {
@@ -45,10 +63,19 @@ func NewBroker(logger *slog.Logger) *Broker {
 	_, _ = rand.Read(idBuf[:])
 	return &Broker{
 		subs:        make(map[string]map[chan Message]struct{}),
-		onlineUsers: make(map[int64]int),
+		onlineUsers: make(map[int64]*presenceEntry),
+		gracePeriod: defaultDisconnectGrace,
 		logger:      logger,
 		instanceID:  hex.EncodeToString(idBuf[:]),
 	}
+}
+
+// SetDisconnectGracePeriod configures how long a user remains counted as online after their
+// last SSE stream closes (to absorb page-to-page navigation reconnects without count jitter).
+func (b *Broker) SetDisconnectGracePeriod(d time.Duration) {
+	b.mu.Lock()
+	b.gracePeriod = d
+	b.mu.Unlock()
 }
 
 // AttachPostgres enables optional cross-instance PG NOTIFY publishing via pool.
@@ -66,6 +93,11 @@ func (b *Broker) Subscribe(channels ...string) (<-chan Message, func()) {
 // SubscribeWithUser registers an SSE listener and, when userID > 0 and countOnline is true,
 // tracks that real human user in the deduplicated online presence set.
 func (b *Broker) SubscribeWithUser(userID int64, countOnline bool, channels ...string) (<-chan Message, func()) {
+	return b.SubscribeWithProfile(OnlineUser{ID: userID}, countOnline, channels...)
+}
+
+// SubscribeWithProfile registers an SSE listener with user display metadata for transparent online presence.
+func (b *Broker) SubscribeWithProfile(user OnlineUser, countOnline bool, channels ...string) (<-chan Message, func()) {
 	ch := make(chan Message, 24)
 	presenceChanged := false
 	b.mu.Lock()
@@ -79,11 +111,24 @@ func (b *Broker) SubscribeWithUser(userID int64, countOnline bool, channels ...s
 			}
 			b.subs[name][ch] = struct{}{}
 		}
-		if countOnline && userID > 0 {
-			if b.onlineUsers[userID] == 0 {
+		if countOnline && user.ID > 0 {
+			entry, exists := b.onlineUsers[user.ID]
+			if !exists {
+				b.onlineUsers[user.ID] = &presenceEntry{user: user, conns: 1}
 				presenceChanged = true
+			} else {
+				if entry.offlineTimer != nil {
+					entry.offlineTimer.Stop()
+					entry.offlineTimer = nil
+				}
+				if user.Username != "" {
+					entry.user.Username = user.Username
+				}
+				if user.DisplayName != "" {
+					entry.user.DisplayName = user.DisplayName
+				}
+				entry.conns++
 			}
-			b.onlineUsers[userID]++
 		}
 	}
 	b.mu.Unlock()
@@ -105,14 +150,23 @@ func (b *Broker) SubscribeWithUser(userID int64, countOnline bool, channels ...s
 					}
 				}
 			}
-			if countOnline && userID > 0 {
-				if n := b.onlineUsers[userID]; n <= 1 {
-					delete(b.onlineUsers, userID)
-					if n == 1 {
-						droppedUser = true
+			if countOnline && user.ID > 0 {
+				if entry, ok := b.onlineUsers[user.ID]; ok {
+					if entry.conns > 0 {
+						entry.conns--
 					}
-				} else {
-					b.onlineUsers[userID] = n - 1
+					if entry.conns == 0 {
+						if b.gracePeriod <= 0 {
+							if entry.offlineTimer != nil {
+								entry.offlineTimer.Stop()
+								entry.offlineTimer = nil
+							}
+							delete(b.onlineUsers, user.ID)
+							droppedUser = true
+						} else {
+							b.armOfflineTimerLocked(user.ID, entry, b.gracePeriod)
+						}
+					}
 				}
 			}
 			b.mu.Unlock()
@@ -125,19 +179,116 @@ func (b *Broker) SubscribeWithUser(userID int64, countOnline bool, channels ...s
 	return ch, unsub
 }
 
-// OnlineUserCount returns the exact count of distinct real logged-in users currently connected.
+// TouchUser marks a real authenticated user as actively browsing (e.g. during SSR page load)
+// with a short grace window so the initial rendered count matches the SSE connection 50ms later.
+func (b *Broker) TouchUser(user OnlineUser) {
+	if user.ID <= 0 {
+		return
+	}
+	presenceChanged := false
+	b.mu.Lock()
+	if !b.closed && b.gracePeriod > 0 {
+		entry, exists := b.onlineUsers[user.ID]
+		if !exists {
+			entry = &presenceEntry{user: user, conns: 0}
+			b.onlineUsers[user.ID] = entry
+			b.armOfflineTimerLocked(user.ID, entry, b.gracePeriod)
+			presenceChanged = true
+		} else {
+			if user.Username != "" {
+				entry.user.Username = user.Username
+			}
+			if user.DisplayName != "" {
+				entry.user.DisplayName = user.DisplayName
+			}
+			if entry.conns == 0 {
+				b.armOfflineTimerLocked(user.ID, entry, b.gracePeriod)
+			}
+		}
+	}
+	b.mu.Unlock()
+	if presenceChanged {
+		b.BroadcastLoungePresence()
+	}
+}
+
+// MarkUserOffline immediately removes a user from online presence (e.g. on explicit logout or ban),
+// bypassing the disconnect grace period.
+func (b *Broker) MarkUserOffline(userID int64) {
+	if userID <= 0 {
+		return
+	}
+	removed := false
+	b.mu.Lock()
+	if entry, ok := b.onlineUsers[userID]; ok {
+		if entry.offlineTimer != nil {
+			entry.offlineTimer.Stop()
+			entry.offlineTimer = nil
+		}
+		delete(b.onlineUsers, userID)
+		removed = true
+	}
+	b.mu.Unlock()
+	if removed {
+		b.BroadcastLoungePresence()
+	}
+}
+
+func (b *Broker) armOfflineTimerLocked(userID int64, entry *presenceEntry, delay time.Duration) {
+	if entry.offlineTimer != nil {
+		entry.offlineTimer.Stop()
+	}
+	var timer *time.Timer
+	timer = time.AfterFunc(delay, func() {
+		dropped := false
+		b.mu.Lock()
+		if cur, ok := b.onlineUsers[userID]; ok && cur == entry && cur.conns == 0 && cur.offlineTimer == timer {
+			cur.offlineTimer = nil
+			delete(b.onlineUsers, userID)
+			dropped = true
+		}
+		b.mu.Unlock()
+		if dropped {
+			b.BroadcastLoungePresence()
+		}
+	})
+	entry.offlineTimer = timer
+}
+
+// OnlineUserCount returns the exact count of distinct real logged-in users currently online.
 func (b *Broker) OnlineUserCount() int {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	return len(b.onlineUsers)
 }
 
-// BroadcastLoungePresence pushes the current real online human count to all lounge listeners.
+// OnlineUsers returns a deterministic snapshot of real logged-in users currently online.
+func (b *Broker) OnlineUsers() []OnlineUser {
+	b.mu.RLock()
+	out := make([]OnlineUser, 0, len(b.onlineUsers))
+	for _, entry := range b.onlineUsers {
+		out = append(out, entry.user)
+	}
+	b.mu.RUnlock()
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].DisplayName != out[j].DisplayName {
+			return out[i].DisplayName < out[j].DisplayName
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
+// BroadcastLoungePresence pushes the current real online human count & user list to all lounge listeners.
 func (b *Broker) BroadcastLoungePresence() {
+	users := b.OnlineUsers()
 	b.Publish(Message{
 		Channel: "lounge",
 		Event:   "lounge_presence",
-		Data:    map[string]any{"online": b.OnlineUserCount()},
+		Data: map[string]any{
+			"online":       len(users),
+			"online_users": users,
+		},
 	})
 }
 

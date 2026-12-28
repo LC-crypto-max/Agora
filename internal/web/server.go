@@ -437,6 +437,13 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, page string, sta
 		data.Theme = c.Value
 	}
 	if s.broker != nil {
+		if data.CurrentUser != nil && data.CurrentUser.ID > 0 && !data.CurrentUser.IsDemoAccount() {
+			s.broker.TouchUser(realtime.OnlineUser{
+				ID:          data.CurrentUser.ID,
+				Username:    data.CurrentUser.Username,
+				DisplayName: data.CurrentUser.DisplayName,
+			})
+		}
 		data.OnlineCount = s.broker.OnlineUserCount()
 	}
 	if data.CurrentUser != nil && data.CurrentUser.ID > 0 && s.store != nil {

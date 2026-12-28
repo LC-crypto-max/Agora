@@ -64,11 +64,15 @@ func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {
 			channels = append(channels, fmt.Sprintf("post:%d", postID))
 		}
 	}
-	var userID int64
+	var onlineProfile realtime.OnlineUser
 	countOnline := false
 	if u := s.currentUser(r); u != nil && u.ID > 0 {
 		channels = append(channels, fmt.Sprintf("user:%d", u.ID))
-		userID = u.ID
+		onlineProfile = realtime.OnlineUser{
+			ID:          u.ID,
+			Username:    u.Username,
+			DisplayName: u.DisplayName,
+		}
 		// Only count real non-demo authenticated humans in live online presence.
 		countOnline = !u.IsDemoAccount()
 	}
@@ -79,18 +83,27 @@ func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 
-	_, _ = fmt.Fprintf(w, ": connected\n\n")
+	if _, err := fmt.Fprintf(w, ": connected\n\n"); err != nil {
+		return
+	}
 	flusher.Flush()
 
-	ch, unsub := s.broker.SubscribeWithUser(userID, countOnline, channels...)
-	// Push initial exact real online count immediately to the newly connected client.
+	ch, unsub := s.broker.SubscribeWithProfile(onlineProfile, countOnline, channels...)
+	// Push initial exact real online count & online members immediately to the newly connected client.
+	onlineUsers := s.broker.OnlineUsers()
 	if initRaw, err := json.Marshal(realtime.Message{
-		Channel:   "lounge",
-		Event:     "lounge_presence",
-		Data:      map[string]any{"online": s.broker.OnlineUserCount()},
+		Channel: "lounge",
+		Event:   "lounge_presence",
+		Data: map[string]any{
+			"online":       len(onlineUsers),
+			"online_users": onlineUsers,
+		},
 		Timestamp: time.Now(),
 	}); err == nil {
-		_, _ = fmt.Fprintf(w, "event: lounge_presence\ndata: %s\n\n", initRaw)
+		if _, err := fmt.Fprintf(w, "event: lounge_presence\ndata: %s\n\n", initRaw); err != nil {
+			unsub()
+			return
+		}
 		flusher.Flush()
 	}
 	var postChannel string
@@ -107,7 +120,7 @@ func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	ticker := time.NewTicker(25 * time.Second)
+	ticker := time.NewTicker(20 * time.Second)
 	defer ticker.Stop()
 
 	ctx := r.Context()
@@ -116,7 +129,9 @@ func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			_, _ = fmt.Fprintf(w, ": ping\n\n")
+			if _, err := fmt.Fprintf(w, ": ping\n\n"); err != nil {
+				return
+			}
 			flusher.Flush()
 		case msg, ok := <-ch:
 			if !ok {
@@ -126,7 +141,9 @@ func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				continue
 			}
-			_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", msg.Event, raw)
+			if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", msg.Event, raw); err != nil {
+				return
+			}
 			flusher.Flush()
 		}
 	}
@@ -719,7 +736,7 @@ func (s *Server) notifyUser(ctx context.Context, recipientID, actorID int64, kin
 	})
 }
 
-func (s *Server) notifyMentions(ctx context.Context, actor *model.User, mentions []string, postID int64, commentID *int64, postTitle string) {
+func (s *Server) notifyMentions(ctx context.Context, actor *model.User, mentions []string, postID int64, commentID *int64, postTitle string, skipIDs map[int64]bool) {
 	if actor == nil || len(mentions) == 0 {
 		return
 	}
@@ -727,6 +744,12 @@ func (s *Server) notifyMentions(ctx context.Context, actor *model.User, mentions
 		target, err := s.store.GetUserByUsername(ctx, uname)
 		if err != nil || target == nil || target.ID == actor.ID {
 			continue
+		}
+		if skipIDs != nil && skipIDs[target.ID] {
+			continue
+		}
+		if skipIDs != nil {
+			skipIDs[target.ID] = true
 		}
 		s.notifyUser(ctx, target.ID, actor.ID, "mention", &postID, commentID,
 			fmt.Sprintf("%s 在《%s》中提到了你", actor.DisplayName, postTitle))

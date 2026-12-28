@@ -36,6 +36,7 @@ func TestBrokerSubscribePublishAndUnsubscribe(t *testing.T) {
 
 func TestBrokerOnlineUserPresenceDeduplicatesAndExcludesGuests(t *testing.T) {
 	b := NewBroker(nil)
+	b.SetDisconnectGracePeriod(0)
 	if b.OnlineUserCount() != 0 {
 		t.Fatalf("expected 0 online initially, got %d", b.OnlineUserCount())
 	}
@@ -116,5 +117,69 @@ func TestBrokerPgNotificationSkipsSelfOriginEcho(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for foreign-origin message")
+	}
+}
+
+func TestBrokerGracePeriodPreventsPageNavigationFlickerAndSupportsExplicitLogout(t *testing.T) {
+	b := NewBroker(nil)
+	b.SetDisconnectGracePeriod(120 * time.Millisecond)
+
+	observerCh, unsubObs := b.Subscribe("lounge")
+	defer unsubObs()
+
+	// Two real users connect.
+	_, unsubU1 := b.SubscribeWithProfile(OnlineUser{ID: 10, Username: "liyicheng", DisplayName: "liyicheng"}, true, "lounge")
+	_, unsubU2 := b.SubscribeWithProfile(OnlineUser{ID: 20, Username: "Melongua", DisplayName: "Melongua"}, true, "lounge")
+	defer unsubU2()
+	if b.OnlineUserCount() != 2 {
+		t.Fatalf("expected 2 online, got %d", b.OnlineUserCount())
+	}
+	// Drain initial join broadcasts.
+	for len(observerCh) > 0 {
+		<-observerCh
+	}
+
+	// Simulate User 1 clicking Home: old SSE disconnects, new SSE connects 30ms later.
+	unsubU1()
+	if b.OnlineUserCount() != 2 {
+		t.Fatalf("disconnect grace period must prevent 2->1 flicker during navigation, got %d", b.OnlineUserCount())
+	}
+	time.Sleep(30 * time.Millisecond)
+	_, unsubU1New := b.SubscribeWithProfile(OnlineUser{ID: 10, Username: "liyicheng", DisplayName: "liyicheng"}, true, "lounge")
+	if b.OnlineUserCount() != 2 {
+		t.Fatalf("expected steady count 2 after reconnect, got %d", b.OnlineUserCount())
+	}
+	// Wait past grace period to verify cancelled timer does NOT drop User 1!
+	time.Sleep(150 * time.Millisecond)
+	if b.OnlineUserCount() != 2 {
+		t.Fatalf("stale timer should have been cancelled on reconnect, got %d", b.OnlineUserCount())
+	}
+	select {
+	case msg := <-observerCh:
+		t.Fatalf("expected zero presence flicker broadcasts during navigation, got %+v", msg)
+	default:
+	}
+
+	// Now User 1 actually closes the tab and does NOT reconnect -> drops cleanly to 1 after grace period.
+	unsubU1New()
+	time.Sleep(180 * time.Millisecond)
+	if b.OnlineUserCount() != 1 {
+		t.Fatalf("expected count to drop to 1 after grace period expiry, got %d", b.OnlineUserCount())
+	}
+
+	// Explicit logout (MarkUserOffline) drops User 2 IMMEDIATELY without waiting for grace period.
+	b.MarkUserOffline(20)
+	if b.OnlineUserCount() != 0 {
+		t.Fatalf("expected explicit logout to drop count to 0 immediately, got %d", b.OnlineUserCount())
+	}
+
+	// TouchUser pre-registers SSR viewer so initial render and subsequent SSE match with zero 0->1 jump.
+	b.TouchUser(OnlineUser{ID: 10, Username: "liyicheng", DisplayName: "liyicheng"})
+	if b.OnlineUserCount() != 1 {
+		t.Fatalf("expected TouchUser to report 1 online immediately, got %d", b.OnlineUserCount())
+	}
+	time.Sleep(180 * time.Millisecond)
+	if b.OnlineUserCount() != 0 {
+		t.Fatalf("expected TouchUser without SSE follow-up to expire cleanly to 0, got %d", b.OnlineUserCount())
 	}
 }

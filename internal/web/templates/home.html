@@ -2,11 +2,20 @@
 {{$d := .}}
 <nav class="cat-list" aria-label="版块导航">
   <a href="{{$d.Link "category" ""}}" class="cat-item {{if not $d.Filter.CategorySlug}}active{{end}}">
-    <span>全部讨论</span><span class="count-pill">{{$d.Stats.PostCount}}</span>
+    <span class="category-name"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>全部讨论</span><span class="count-pill">{{$d.Stats.PostCount}}</span>
   </a>
   {{range $d.Categories}}
     <a href="{{$d.Link "category" .Slug}}" class="cat-item {{if eq $d.Filter.CategorySlug .Slug}}active{{end}}">
-      <span>{{.Name}}</span><span class="count-pill">{{.PostCount}}</span>
+      <span class="category-name">
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+          {{if eq .Slug "general"}}<path d="M7 18H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-7l-5 4zM8 10h8M8 14h4"/>
+          {{else if eq .Slug "engineering"}}<path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/>
+          {{else if eq .Slug "search-lab"}}<circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
+          {{else if eq .Slug "showcase"}}<path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/>
+          {{else if eq .Slug "feedback"}}<path d="M9 18c0-4-4-4-4-9a7 7 0 1 1 14 0c0 5-4 5-4 9zm1 4h4"/>
+          {{else}}<path d="M5 9h15M4 15h15M10 4 7 20M17 4l-3 16"/>{{end}}
+        </svg>{{.Name}}
+      </span><span class="count-pill">{{.PostCount}}</span>
     </a>
   {{end}}
 </nav>
@@ -17,188 +26,80 @@
 {{$f := $d.Filter}}
 {{$u := .CurrentUser}}
 
+{{$showFocus := and (eq $d.Page 1) (not $f.CategorySlug) (not $f.Tag) (not $f.SeriesName) (not $f.PostType) (not $f.Featured) (not $f.FollowingOnly) (not $f.BookmarkedOnly)}}
+{{if and $showFocus $d.SpotlightPost}}
+{{$post := $d.SpotlightPost}}
+<section class="bento-spotlight" aria-label="今日焦点">
+  <img class="cover-art" src="/static/coast.webp?v={{.AssetVersion}}" alt="" width="1672" height="941" fetchpriority="high">
+  <div class="cover-story">
+    <div class="cover-label">
+      <svg viewBox="0 0 32 32" width="24" height="24" aria-hidden="true"><path stroke="currentColor" stroke-width="4" d="M16 1v30M1 16h30M3 8l26 16M8 3l16 26M3 24 29 8M8 29 24 3"/></svg>
+      今日焦点 <span>{{postTypeLabel $post.PostType}}</span>{{if $post.IsFeatured}}<span>精选</span>{{end}}
+    </div>
+    <h2 class="bento-title"><a href="/posts/{{$post.ID}}">{{$post.Title}}</a></h2>
+    <div class="cover-meta">
+      <a href="/u/{{$post.AuthorUsername}}" data-user-card="{{$post.AuthorUsername}}">{{$post.AuthorDisplayName}}</a>
+      <span>{{$post.LikeCount}} 赞</span><span>{{$post.CommentCount}} 条回复</span>
+    </div>
+    <div class="cover-actions">
+      <a href="/posts/{{$post.ID}}" class="btn btn-primary">看讨论<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
+      <button type="button" class="btn" data-peek-post="{{$post.ID}}"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M14 4v16"/></svg>速览</button>
+    </div>
+  </div>
+</section>
+{{end}}
+
 <div class="forum-grid">
-  <aside class="sidebar">
-    {{if $u}}
-    {{$lv := levelInfo $u.XP}}
-    {{$checked := checkedInToday $u}}
-    <section class="card checkin-panel" id="checkin-card">
-      <div class="checkin-head">
-        <div>
-          <span class="lv-badge lv-tier-{{$lv.Tier}}" id="checkin-lv-badge">Lv.{{$lv.Level}} {{$lv.Title}}</span>
-          <span class="trust-pill">{{trustCode $u.TrustLevel}}</span>
-        </div>
-        <span class="muted small-text" id="checkin-streak">连续 {{$u.CheckInStreak}} 天</span>
-      </div>
-      <div class="xp-bar-meta">
-        <span class="small-text muted" id="checkin-xp-text">{{$u.XP}} XP{{if not $lv.IsMax}} / {{$lv.NextMin}} XP{{else}} (满级){{end}}</span>
-      </div>
-      <progress id="checkin-xp-meter" class="score-meter" max="100" value="{{$lv.ProgressPct}}"></progress>
-      <form action="/checkin" method="post" data-ajax-checkin>
-        <button type="submit" id="checkin-submit-btn" class="btn {{if $checked}}btn-ghost{{else}}btn-primary{{end}} btn-sm full-width" {{if $checked}}disabled{{end}}>
-          {{if $checked}}今日已签到{{else}}每日签到 (+XP){{end}}
-        </button>
-      </form>
-    </section>
-    {{else}}
-    <section class="card checkin-panel">
-      <h2>加入 Agora 社区</h2>
-      <p class="muted small-text">登录后解锁每日签到、等级徽章、贴吧楼中楼互动、多维表态与个性推荐。</p>
-      <a href="/login" class="btn btn-primary btn-sm full-width">立即登录</a>
-    </section>
-    {{end}}
-
-    <section class="card category-panel">
-      <h2>版块导航</h2>
-      {{template "categories" $d}}
-    </section>
-
-    {{if $d.TopUsers}}
-    <section class="card leaderboard-panel">
-      <h2>活跃等级榜</h2>
-      <ol class="leaderboard-list">
-        {{range $idx, $tu := $d.TopUsers}}
-        {{$tlv := levelInfo $tu.XP}}
-        <li class="leaderboard-item">
-          <span class="rank-num rank-top-{{add $idx 1}}">{{add $idx 1}}</span>
-          <a href="/u/{{$tu.Username}}" class="leaderboard-user">
-            <strong>{{$tu.DisplayName}}</strong>
-            <span class="lv-badge lv-tier-{{$tlv.Tier}}">Lv.{{$tlv.Level}}</span>
-          </a>
-          <span class="muted small-text">{{$tu.XP}} XP</span>
-        </li>
-        {{end}}
-      </ol>
-    </section>
-    {{end}}
-
-    {{if $d.HotTags}}
-    <section class="card tag-cloud-panel">
-      <h2>热门标签</h2>
-      <div class="tag-cloud">
-        {{range $d.HotTags}}
-          <a href="{{$d.Link "tag" .Tag}}" class="tag-bubble tag-sz-{{.Size}}"><span>#{{.Tag}}</span><em class="tag-cnt">{{.Count}}</em></a>
-        {{end}}
-      </div>
-    </section>
-    {{end}}
-
-    <section class="card lab-panel">
-      <h2>社区玩法</h2>
-      <nav class="cat-list" aria-label="社区实验室">
-        <a href="/predictions" class="cat-item">
-          <span class="lab-link-label"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg><span>预测市场</span></span>
-          <span class="count-pill">XP 押注</span>
-        </a>
-        <a href="/capsules" class="cat-item">
-          <span class="lab-link-label"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>时光胶囊</span></span>
-          <span class="count-pill">时间封存</span>
-        </a>
-      </nav>
-    </section>
-
-    <section class="card community-panel">
-      <h2>社区概况</h2>
-      <dl class="community-counts">
-        <div><dt>主题</dt><dd>{{$d.Stats.PostCount}}</dd></div>
-        <div><dt>回复</dt><dd>{{$d.Stats.CommentCount}}</dd></div>
-        <div><dt>成员</dt><dd>{{$d.Stats.UserCount}}</dd></div>
-      </dl>
-      {{if .CanViewEvents}}<a href="/playground" class="text-link">查看 {{len $d.Plugins}} 个插件与事件流 →</a>{{end}}
-    </section>
-  </aside>
-
   <section class="feed-col" aria-label="主题列表">
-    {{if and (eq $d.Page 1) (not $f.CategorySlug) (not $f.Tag) (not $f.SeriesName) (not $f.PostType) (not $f.Featured) (not $f.FollowingOnly) (not $f.BookmarkedOnly)}}
-    <section class="bento-hero" aria-label="社区焦点看板">
-      {{if $d.SpotlightPost}}
-      <div class="bento-tile bento-spotlight glass-card">
-        <div class="bento-kicker">
-          <span class="pulse-dot"></span>
-          <span>今日焦点 · {{postTypeLabel $d.SpotlightPost.PostType}}</span>
-          {{if $d.SpotlightPost.IsFeatured}}<span class="badge badge-featured">精品</span>{{end}}
-        </div>
-        <h2 class="bento-title"><a href="/posts/{{$d.SpotlightPost.ID}}">{{$d.SpotlightPost.Title}}</a></h2>
-        <p class="bento-excerpt">{{excerpt $d.SpotlightPost.Body 110}}</p>
-        <div class="bento-actions">
-          <a href="/posts/{{$d.SpotlightPost.ID}}" class="btn btn-primary btn-xs">阅读全文 →</a>
-          <button type="button" class="btn btn-ghost btn-xs" data-peek-post="{{$d.SpotlightPost.ID}}">悬浮速览</button>
-          <span class="muted small-text">▲ {{$d.SpotlightPost.LikeCount}} · {{$d.SpotlightPost.CommentCount}} 回复</span>
-        </div>
-      </div>
-      {{end}}
-
-      <div class="bento-tile bento-live glass-card">
-        <div class="bento-kicker"><span class="pulse-dot"></span> <span>社区实时在线</span></div>
-        <div class="bento-live-row">
-          <div class="pulse-big-num"><span id="home-online-count">{{$d.OnlineCount}}</span> <small>人在线</small></div>
-          <button type="button" class="btn btn-ghost btn-xs" data-toggle-lounge>打开实时广场</button>
-        </div>
-        <p class="muted small-text bento-desc">实时广场聊天、同屏共读与轻弹幕互动，随时加入当前讨论。</p>
-      </div>
-
-      <div class="bento-tile bento-graph glass-card">
-        <div class="bento-kicker"><span>双链知识网络</span></div>
-        <p class="muted small-text bento-desc">在帖子或专栏中使用 <code>[[双链]]</code> 关联上下文，自动沉淀可探索的社区知识图谱。</p>
-        <div class="bento-actions">
-          <a href="/graph" class="text-link">浏览知识图谱 →</a>
-          <a href="/?type=debate&sort=hot" class="text-link">正反辩论台 →</a>
-        </div>
-      </div>
-    </section>
-    {{end}}
-
     <div class="feed-heading">
       <h1>
         {{if $d.Category}}{{$d.Category.Name}}
-        {{else if $f.Featured}}精品内容
-        {{else if eq $f.PostType "article"}}专栏博客
+        {{else if $f.Featured}}精选
+        {{else if eq $f.PostType "article"}}专栏
         {{else if eq $f.PostType "question"}}技术问答
-        {{else if eq $f.PostType "debate"}}正反辩论台
+        {{else if eq $f.PostType "debate"}}辩论
         {{else if $f.FollowingOnly}}我的关注
         {{else if $f.BookmarkedOnly}}我的收藏
         {{else}}全部讨论{{end}}
       </h1>
-      <span class="muted small-text">{{$d.Total}} 篇内容</span>
-      <a class="btn btn-primary btn-sm" href="{{template "new-post-url" .}}">＋ 创作 / 发帖</a>
+      <span class="muted small-text">{{$d.Total}} 篇</span>
+      <details class="mobile-categories">
+        <summary>版块</summary>
+        {{template "categories" $d}}
+      </details>
+      <div class="mode-pills" aria-label="内容类型筛选">
+        <a href="{{$d.Link "type" ""}}" class="mode-pill {{if and (not $f.PostType) (not $f.Featured) (not $f.FollowingOnly) (not $f.BookmarkedOnly)}}active{{end}}">全部</a>
+        <a href="{{$d.Link "type" "discussion"}}" class="mode-pill {{if eq $f.PostType "discussion"}}active{{end}}">讨论</a>
+        <a href="{{$d.Link "type" "article"}}" class="mode-pill {{if eq $f.PostType "article"}}active{{end}}">专栏</a>
+        <a href="{{$d.Link "type" "debate"}}" class="mode-pill {{if eq $f.PostType "debate"}}active{{end}}">辩论</a>
+        <a href="{{$d.Link "type" "question"}}" class="mode-pill {{if eq $f.PostType "question"}}active{{end}}">问答</a>
+        <a href="{{if $f.Featured}}{{$d.Link "featured" ""}}{{else}}{{$d.Link "featured" "1"}}{{end}}" class="mode-pill {{if $f.Featured}}active{{end}}">精选</a>
+        {{if $u}}
+          <a href="{{if $f.FollowingOnly}}{{$d.Link "following" ""}}{{else}}{{$d.Link "following" "1"}}{{end}}" class="mode-pill {{if $f.FollowingOnly}}active{{end}}">关注</a>
+          <a href="{{if $f.BookmarkedOnly}}{{$d.Link "bookmarked" ""}}{{else}}{{$d.Link "bookmarked" "1"}}{{end}}" class="mode-pill {{if $f.BookmarkedOnly}}active{{end}}">收藏</a>
+        {{end}}
+      </div>
+      <a class="btn btn-primary btn-sm" href="{{template "new-post-url" .}}"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M16 5l3 3M8 16l1-4L18 3a2.12 2.12 0 0 1 3 3l-9 9z"/></svg>发帖</a>
     </div>
     {{if $d.Category}}<p class="category-desc">{{$d.Category.Description}}</p>{{end}}
-
-    <details class="mobile-categories card">
-      <summary>切换版块</summary>
-      {{template "categories" $d}}
-    </details>
-
-    <div class="mode-pills" aria-label="内容类型筛选">
-      <a href="{{$d.Link "type" ""}}" class="mode-pill {{if and (not $f.PostType) (not $f.Featured) (not $f.FollowingOnly) (not $f.BookmarkedOnly)}}active{{end}}">全部</a>
-      <a href="{{$d.Link "type" "discussion"}}" class="mode-pill {{if eq $f.PostType "discussion"}}active{{end}}">讨论</a>
-      <a href="{{$d.Link "type" "article"}}" class="mode-pill {{if eq $f.PostType "article"}}active{{end}}">专栏文章</a>
-      <a href="{{$d.Link "type" "debate"}}" class="mode-pill {{if eq $f.PostType "debate"}}active{{end}}">辩论台</a>
-      <a href="{{$d.Link "type" "question"}}" class="mode-pill {{if eq $f.PostType "question"}}active{{end}}">问答</a>
-      <a href="{{if $f.Featured}}{{$d.Link "featured" ""}}{{else}}{{$d.Link "featured" "1"}}{{end}}" class="mode-pill {{if $f.Featured}}active{{end}}">精品</a>
-      {{if $u}}
-        <a href="{{if $f.FollowingOnly}}{{$d.Link "following" ""}}{{else}}{{$d.Link "following" "1"}}{{end}}" class="mode-pill {{if $f.FollowingOnly}}active{{end}}">关注</a>
-        <a href="{{if $f.BookmarkedOnly}}{{$d.Link "bookmarked" ""}}{{else}}{{$d.Link "bookmarked" "1"}}{{end}}" class="mode-pill {{if $f.BookmarkedOnly}}active{{end}}">收藏</a>
-      {{end}}
-    </div>
 
     <div class="feed-toolbar">
       <nav class="sort-tabs" aria-label="主题排序">
         <a href="{{$d.Link "sort" "recommend"}}" class="tab" {{if eq $f.Sort "recommend"}}aria-current="page"{{end}}>推荐</a>
-        <a href="{{$d.Link "sort" "active"}}" class="tab" {{if eq $f.Sort "active"}}aria-current="page"{{end}}>最近活跃</a>
-        <a href="{{$d.Link "sort" "latest"}}" class="tab" {{if eq $f.Sort "latest"}}aria-current="page"{{end}}>最新发布</a>
+        <a href="{{$d.Link "sort" "active"}}" class="tab" {{if eq $f.Sort "active"}}aria-current="page"{{end}}>活跃</a>
+        <a href="{{$d.Link "sort" "latest"}}" class="tab" {{if eq $f.Sort "latest"}}aria-current="page"{{end}}>最新</a>
         <a href="{{$d.Link "sort" "hot"}}" class="tab" {{if eq $f.Sort "hot"}}aria-current="page"{{end}}>热门</a>
       </nav>
       <div class="toolbar-right">
         <div class="layout-switcher" aria-label="切换浏览视图" data-layout-switcher>
-          <button type="button" class="layout-btn active" data-feed-layout="list" title="列表视图">☰</button>
-          <button type="button" class="layout-btn" data-feed-layout="grid" title="双列卡片视图">⊞</button>
-          <button type="button" class="layout-btn" data-feed-layout="compact" title="紧凑视图">≡</button>
+          <button type="button" class="layout-btn active" data-feed-layout="list" title="列表视图" aria-label="列表视图" aria-pressed="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+          <button type="button" class="layout-btn" data-feed-layout="grid" title="双列卡片视图" aria-label="双列卡片视图" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg></button>
+          <button type="button" class="layout-btn" data-feed-layout="compact" title="紧凑视图" aria-label="紧凑视图" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 10h16M4 15h16M4 20h16"/></svg></button>
         </div>
         {{if $f.Unanswered}}
-          <a class="reply-toggle active" href="{{$d.Link "unanswered" ""}}" aria-label="取消暂无回复筛选">暂无回复 ×</a>
+          <a class="reply-toggle active" href="{{$d.Link "unanswered" ""}}" aria-label="取消暂无回复筛选">等回复 ×</a>
         {{else}}
-          <a class="reply-toggle" href="{{$d.Link "unanswered" "1"}}">暂无回复</a>
+          <a class="reply-toggle" href="{{$d.Link "unanswered" "1"}}">等回复</a>
         {{end}}
       </div>
     </div>
@@ -232,18 +133,18 @@
           <div class="topic-main">
             <h2 class="post-title">
               {{if .IsPinned}}<span class="badge badge-pin">置顶</span> {{end}}
-              {{if .IsFeatured}}<span class="badge badge-featured">精</span> {{end}}
+              {{if .IsFeatured}}<span class="badge badge-featured">精选</span> {{end}}
               {{if eq .PostType "article"}}<span class="badge badge-article">专栏</span> {{end}}
-              {{if eq .PostType "debate"}}<span class="badge badge-debate">⚖️ 辩论</span> {{end}}
+              {{if eq .PostType "debate"}}<span class="badge badge-debate">辩论</span> {{end}}
               {{if eq .PostType "question"}}<span class="badge badge-question">{{if .AcceptedCommentID}}已解决{{else}}问答{{end}}</span> {{end}}
-              {{if gt .BountyXP 0}}<span class="badge badge-bounty">🏆 {{if .BountyAwarded}}已结赏{{else}}悬赏 {{.BountyXP}} XP{{end}}</span> {{end}}
+              {{if gt .BountyXP 0}}<span class="badge badge-bounty">{{if .BountyAwarded}}已结赏{{else}}悬赏 {{.BountyXP}} XP{{end}}</span> {{end}}
               {{if .IsLocked}}<span class="badge badge-lock">已锁定</span> {{end}}
               <a href="/posts/{{.ID}}" data-kb-link>{{.Title}}</a>
             </h2>
             <p class="post-excerpt">{{excerpt .Body 140}}</p>
             <div class="post-badges">
               <a href="{{$d.Link "category" .CategorySlug}}" class="badge badge-cat">{{.CategoryName}}</a>
-              {{if .SeriesName}}<a href="{{$d.Link "series" .SeriesName}}" class="badge badge-series">📚 {{.SeriesName}}</a>{{end}}
+              {{if .SeriesName}}<a href="{{$d.Link "series" .SeriesName}}" class="badge badge-series">{{.SeriesName}}</a>{{end}}
               {{range .Tags}}<a href="{{$d.Link "tag" .}}" class="topic-tag">#{{.}}</a>{{end}}
             </div>
             <div class="topic-byline">
@@ -253,15 +154,15 @@
               {{if $u}}
                 <form action="/posts/{{.ID}}/like" method="post" class="inline-form" data-ajax-like>
                   <button type="submit" class="quick-like-btn {{if .LikedByViewer}}active{{end}}" aria-label="点赞主题">
-                    ▲ <span data-like-count>{{.LikeCount}}</span>
+                    <span data-like-count>{{.LikeCount}}</span> 赞
                   </button>
                 </form>
               {{else}}
-                <span>· ▲ {{.LikeCount}} 赞</span>
+                <span>{{.LikeCount}} 赞</span>
               {{end}}
-              <button type="button" class="peek-trigger-btn" data-peek-post="{{.ID}}" title="右侧悬浮窗快速预览正文与评论">速览</button>
-              <span>· {{.ViewCount}} 浏览</span>
-              {{if eq .PostType "article"}}<span>· 约 {{readMinutes .Body}} 分钟</span>{{end}}
+              <button type="button" class="peek-trigger-btn" data-peek-post="{{.ID}}" title="预览正文和回复">速览</button>
+              <span>{{.ViewCount}} 浏览</span>
+              {{if eq .PostType "article"}}<span>约 {{readMinutes .Body}} 分钟</span>{{end}}
             </div>
           </div>
           {{if .LatestReply}}
@@ -287,5 +188,111 @@
       {{end}}
     {{end}}
   </section>
+
+  <aside class="sidebar">
+    <section class="card category-panel">
+      <h2>浏览版块</h2>
+      {{template "categories" $d}}
+    </section>
+
+    {{if $showFocus}}
+    <section class="bento-live">
+      <h2><span class="pulse-dot"></span>实时广场</h2>
+      <span class="online-total"><span id="home-online-count">{{$d.OnlineCount}}</span> 人在线</span>
+      <p id="home-online-names">{{if $d.OnlineUsers}}当前在线：{{range $i, $ou := $d.OnlineUsers}}{{if $i}}、{{end}}{{$ou.DisplayName}}{{end}}{{else}}暂时没有成员在线。{{end}}</p>
+      <button type="button" class="btn btn-ghost btn-sm" data-toggle-lounge><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-5 4zM7 10h10M7 14h5"/></svg>进广场聊聊</button>
+    </section>
+    {{end}}
+    {{if $u}}
+    {{$lv := levelInfo $u.XP}}
+    {{$checked := checkedInToday $u}}
+    <section class="card checkin-panel" id="checkin-card">
+      <div class="checkin-head">
+        <div>
+          <span class="lv-badge lv-tier-{{$lv.Tier}}" id="checkin-lv-badge">Lv.{{$lv.Level}} {{$lv.Title}}</span>
+          <span class="trust-pill">{{trustCode $u.TrustLevel}}</span>
+        </div>
+        <span class="muted small-text" id="checkin-streak">连续 {{$u.CheckInStreak}} 天</span>
+      </div>
+      <div class="xp-bar-meta">
+        <span class="small-text muted" id="checkin-xp-text">{{$u.XP}} XP{{if not $lv.IsMax}} / {{$lv.NextMin}} XP{{else}} (满级){{end}}</span>
+      </div>
+      <progress id="checkin-xp-meter" class="score-meter" max="100" value="{{$lv.ProgressPct}}"></progress>
+      <form action="/checkin" method="post" data-ajax-checkin>
+        <button type="submit" id="checkin-submit-btn" class="btn {{if $checked}}btn-ghost{{else}}btn-primary{{end}} btn-sm full-width" {{if $checked}}disabled{{end}}>
+          {{if $checked}}今日已签到{{else}}每日签到 (+XP){{end}}
+        </button>
+      </form>
+    </section>
+    {{else}}
+    <section class="card checkin-panel join-panel">
+      <h2>想参与讨论？</h2>
+      <p class="muted small-text">登录后可以回复、收藏帖子，也能关注感兴趣的人。</p>
+      <a href="/login" class="btn btn-primary btn-sm full-width">登录</a>
+    </section>
+    {{end}}
+
+    {{if $d.TopUsers}}
+    <section class="card leaderboard-panel">
+      <h2>活跃成员</h2>
+      <ol class="leaderboard-list">
+        {{range $idx, $tu := $d.TopUsers}}
+        {{$tlv := levelInfo $tu.XP}}
+        <li class="leaderboard-item">
+          <span class="rank-num rank-top-{{add $idx 1}}">{{add $idx 1}}</span>
+          <a href="/u/{{$tu.Username}}" class="leaderboard-user">
+            <strong>{{$tu.DisplayName}}</strong>
+            <span class="lv-badge lv-tier-{{$tlv.Tier}}">Lv.{{$tlv.Level}}</span>
+          </a>
+          <span class="muted small-text">{{$tu.XP}} XP</span>
+        </li>
+        {{end}}
+      </ol>
+    </section>
+    {{end}}
+
+    {{if $d.HotTags}}
+    <section class="card tag-cloud-panel">
+      <h2>热门标签</h2>
+      <div class="tag-cloud">
+        {{range $d.HotTags}}
+          <a href="{{$d.Link "tag" .Tag}}" class="tag-bubble tag-sz-{{.Size}}"><span>#{{.Tag}}</span><em class="tag-cnt">{{.Count}}</em></a>
+        {{end}}
+      </div>
+    </section>
+    {{end}}
+
+    <section class="card lab-panel">
+      <h2>更多去处</h2>
+      <nav class="cat-list" aria-label="社区实验室">
+        <a href="/predictions" class="cat-item">
+          <span class="lab-link-label"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg><span>预测市场</span></span>
+          <span class="count-pill">XP 押注</span>
+        </a>
+        <a href="/capsules" class="cat-item">
+          <span class="lab-link-label"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>时光胶囊</span></span>
+          <span class="count-pill">定时打开</span>
+        </a>
+      </nav>
+    </section>
+
+    {{if $showFocus}}
+    <section class="card graph-panel">
+      <h2>知识图谱</h2>
+      <p class="muted small-text">在正文里输入 <code>[[#帖子ID]]</code> 引用另一篇帖子，就能在图谱上看到它们的联系。</p>
+      <a href="/graph" class="text-link">打开图谱</a>
+      <a href="/?type=debate&sort=hot" class="text-link">热门辩论</a>
+    </section>
+    {{end}}
+    <section class="card community-panel">
+      <h2>社区概况</h2>
+      <dl class="community-counts">
+        <div><dt>主题</dt><dd>{{$d.Stats.PostCount}}</dd></div>
+        <div><dt>回复</dt><dd>{{$d.Stats.CommentCount}}</dd></div>
+        <div><dt>成员</dt><dd>{{$d.Stats.UserCount}}</dd></div>
+      </dl>
+      {{if .CanViewEvents}}<a href="/playground" class="text-link">查看 {{len $d.Plugins}} 个插件与事件流</a>{{end}}
+    </section>
+  </aside>
 </div>
 {{end}}
