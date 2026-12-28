@@ -134,7 +134,7 @@
           <div class="pulse-big-num"><span id="home-online-count">{{$d.OnlineCount}}</span> <small>人在线</small></div>
           <button type="button" class="btn btn-ghost btn-xs" data-toggle-lounge>打开实时广场</button>
         </div>
-        <p class="muted small-text bento-desc">实时广场聊天、同屏共读与轻弹幕互动，随时加入当前讨论。</p>
+        <p class="muted small-text bento-desc" id="home-online-names">{{if $d.OnlineUsers}}当前在线：{{range $i, $ou := $d.OnlineUsers}}{{if $i}}、{{end}}{{$ou.DisplayName}}{{end}}{{else}}实时广场聊天、同屏共读与轻弹幕互动，随时加入当前讨论。{{end}}</p>
       </div>
 
       <div class="bento-tile bento-graph glass-card">

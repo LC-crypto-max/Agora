@@ -768,76 +768,99 @@
     if (!('EventSource' in window)) return;
 
     const url = postID ? `/events/stream?post_id=${encodeURIComponent(postID)}` : '/events/stream';
-    const es = new EventSource(url);
+    let es = null;
     let liveReplyCount = 0;
 
-    es.addEventListener('lounge_msg', e => {
-      try {
-        const msg = JSON.parse(e.data);
-        if (msg.data && msg.data.message && typeof window.__agoraOnLoungeMessage === 'function') {
-          window.__agoraOnLoungeMessage(msg.data.message, msg.data.online);
-        }
-      } catch {}
-    });
+    function connectSSE() {
+      if (es && es.readyState !== EventSource.CLOSED) return;
+      es = new EventSource(url);
 
-    es.addEventListener('lounge_presence', e => {
-      try {
-        const msg = JSON.parse(e.data);
-        if (msg.data && typeof msg.data.online === 'number' && typeof window.__agoraOnLoungePresence === 'function') {
-          window.__agoraOnLoungePresence(msg.data.online);
-        }
-      } catch {}
-    });
+      es.addEventListener('lounge_msg', e => {
+        try {
+          const msg = JSON.parse(e.data);
+          if (msg.data && msg.data.message && typeof window.__agoraOnLoungeMessage === 'function') {
+            window.__agoraOnLoungeMessage(msg.data.message, msg.data.online, msg.data.online_users);
+          }
+        } catch {}
+      });
 
-    es.addEventListener('notification', e => {
-      try {
-        const msg = JSON.parse(e.data);
-        if (msg.data && typeof msg.data.unread === 'number') {
-          setBadge(msg.data.unread);
-        }
-        if (msg.data && msg.data.message) {
-          toast('🔔 ' + msg.data.message);
-        }
-      } catch {}
-    });
+      es.addEventListener('lounge_presence', e => {
+        try {
+          const msg = JSON.parse(e.data);
+          if (msg.data && typeof msg.data.online === 'number' && typeof window.__agoraOnLoungePresence === 'function') {
+            window.__agoraOnLoungePresence(msg.data.online, msg.data.online_users);
+          }
+        } catch {}
+      });
 
-    es.addEventListener('new_reply', e => {
-      try {
-        const msg = JSON.parse(e.data);
-        if (msg.data && Number(msg.data.author_id) === currentUserID) return;
-        liveReplyCount++;
-        const banner = document.getElementById('live-reply-banner');
-        const txt = document.getElementById('live-reply-text');
-        if (banner && txt) {
-          txt.textContent = `⚡ 有 ${liveReplyCount} 条新回复到达（${msg.data.author || '新楼层'}）`;
-          banner.classList.remove('hidden');
-        }
-      } catch {}
-    });
+      es.addEventListener('notification', e => {
+        try {
+          const msg = JSON.parse(e.data);
+          if (msg.data && typeof msg.data.unread === 'number') {
+            setBadge(msg.data.unread);
+          }
+          if (msg.data && msg.data.message) {
+            toast('🔔 ' + msg.data.message);
+          }
+        } catch {}
+      });
 
-    es.addEventListener('poll_update', e => {
-      try {
-        const msg = JSON.parse(e.data);
-        if (msg.data && msg.data.poll) {
-          const box = document.getElementById(`poll-${msg.data.poll.id}`);
-          if (box) renderPollState(box, msg.data.poll);
-        }
-      } catch {}
-    });
+      es.addEventListener('new_reply', e => {
+        try {
+          const msg = JSON.parse(e.data);
+          if (msg.data && Number(msg.data.author_id) === currentUserID) return;
+          liveReplyCount++;
+          const banner = document.getElementById('live-reply-banner');
+          const txt = document.getElementById('live-reply-text');
+          if (banner && txt) {
+            const who = msg.data?.author || '社区成员';
+            const kindLabel = msg.data?.root_comment_id
+              ? `${who} 发表了楼中楼回复`
+              : `${who} 发表了 #${msg.data?.floor_no || '新'}楼`;
+            txt.textContent = `⚡ 有 ${liveReplyCount} 条新回复到达（最新：${kindLabel}）`;
+            banner.classList.remove('hidden');
+          }
+        } catch {}
+      });
 
-    es.addEventListener('presence', e => {
-      try {
-        const msg = JSON.parse(e.data);
-        const el = document.getElementById('live-readers-count');
-        if (el && msg.data && typeof msg.data.readers === 'number') {
-          el.textContent = String(Math.max(0, msg.data.readers));
-        }
-      } catch {}
-    });
+      es.addEventListener('poll_update', e => {
+        try {
+          const msg = JSON.parse(e.data);
+          if (msg.data && msg.data.poll) {
+            const box = document.getElementById(`poll-${msg.data.poll.id}`);
+            if (box) renderPollState(box, msg.data.poll);
+          }
+        } catch {}
+      });
 
-    es.addEventListener('annotation', () => {
-      if (typeof window.__agoraRefreshMarginalia === 'function') {
-        window.__agoraRefreshMarginalia();
+      es.addEventListener('presence', e => {
+        try {
+          const msg = JSON.parse(e.data);
+          const el = document.getElementById('live-readers-count');
+          if (el && msg.data && typeof msg.data.readers === 'number') {
+            el.textContent = String(Math.max(0, msg.data.readers));
+          }
+        } catch {}
+      });
+
+      es.addEventListener('annotation', () => {
+        if (typeof window.__agoraRefreshMarginalia === 'function') {
+          window.__agoraRefreshMarginalia();
+        }
+      });
+    }
+
+    connectSSE();
+    // Cleanly close SSE when navigating away so stale sockets never linger, and reconnect on bfcache restore.
+    window.addEventListener('pagehide', () => {
+      if (es) {
+        es.close();
+        es = null;
+      }
+    });
+    window.addEventListener('pageshow', e => {
+      if (e.persisted || !es || es.readyState === EventSource.CLOSED) {
+        connectSSE();
       }
     });
 
@@ -1327,13 +1350,24 @@
       listEl.scrollTop = listEl.scrollHeight;
     }
 
-    function updateOnlineCount(count) {
+    function updateOnlineCount(count, onlineUsers) {
       if (typeof count !== 'number' || Number.isNaN(count)) return;
       const val = String(Math.max(0, count));
       if (onlinePill) onlinePill.textContent = val;
       if (onlineText) onlineText.textContent = val;
       const homeOnline = document.getElementById('home-online-count');
       if (homeOnline) homeOnline.textContent = val;
+      if (Array.isArray(onlineUsers)) {
+        const names = onlineUsers.map(u => u.display_name || u.username).filter(Boolean);
+        const summary = names.length > 0
+          ? `当前在线：${names.slice(0, 6).join('、')}${names.length > 6 ? ` 等 ${names.length} 人` : ''}`
+          : '实时广场聊天、同屏共读与轻弹幕互动，随时加入当前讨论。';
+        const homeNames = document.getElementById('home-online-names');
+        if (homeNames) homeNames.textContent = summary;
+        if (onlineText && names.length > 0) {
+          onlineText.parentElement?.setAttribute('title', summary);
+        }
+      }
     }
 
     async function loadLounge() {
@@ -1344,7 +1378,7 @@
         if (!resp.ok) return;
         const data = await resp.json();
         cachedMessages = data.messages || [];
-        updateOnlineCount(typeof data.online === 'number' ? data.online : 0);
+        updateOnlineCount(typeof data.online === 'number' ? data.online : 0, data.online_users);
         seenMsgIDs.clear();
         if (listEl) {
           listEl.innerHTML = '';
@@ -1423,12 +1457,12 @@
       }
     });
 
-    window.__agoraOnLoungePresence = online => {
-      updateOnlineCount(online);
+    window.__agoraOnLoungePresence = (online, onlineUsers) => {
+      updateOnlineCount(online, onlineUsers);
     };
 
-    window.__agoraOnLoungeMessage = (msg, online) => {
-      if (typeof online === 'number') updateOnlineCount(online);
+    window.__agoraOnLoungeMessage = (msg, online, onlineUsers) => {
+      if (typeof online === 'number') updateOnlineCount(online, onlineUsers);
       if (!msg) return;
       if (msg.id && seenMsgIDs.has(msg.id)) return;
       cachedMessages.push(msg);
@@ -1604,6 +1638,60 @@
     }
   }
 
+  // ---------- AJAX Comment & Sub-Reply Submission (Anti-Double-Submit + Draft Preservation) ----------
+  function initAjaxComments() {
+    document.addEventListener('submit', async e => {
+      const form = e.target.closest('form[data-ajax-comment]');
+      if (!form) return;
+      e.preventDefault();
+      if (form.dataset.submitting === '1') return;
+      const submitBtn = form.querySelector('button[type="submit"]');
+      const origLabel = submitBtn ? submitBtn.textContent : '';
+      form.dataset.submitting = '1';
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = '发送中…';
+      }
+      try {
+        const body = new URLSearchParams(new FormData(form));
+        const resp = await fetch(form.action, {
+          method: 'POST',
+          headers: { ...FETCH_HEADERS, 'Content-Type': 'application/x-www-form-urlencoded' },
+          body,
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (resp.status === 429) {
+          toast(data.error || '回复有点频繁，请稍候再试', 'warn');
+          return;
+        }
+        if (!resp.ok) {
+          toast(data.error || (resp.status === 401 ? '请先登录后再回复' : '发表回复失败，请检查内容后重试'), 'err');
+          return;
+        }
+        if (form.dataset.draftKey) {
+          try { localStorage.removeItem('agora:draft:' + form.dataset.draftKey); } catch {}
+        }
+        toast('回复已发布');
+        const targetURL = data.redirect_url || window.location.pathname + (data.id ? `#comment-${data.id}` : '#comments');
+        if (window.location.pathname === targetURL.split('#')[0]) {
+          window.location.hash = targetURL.includes('#') ? targetURL.slice(targetURL.indexOf('#')) : '#comments';
+          window.location.reload();
+        } else {
+          window.location.href = targetURL;
+        }
+      } catch {
+        toast('网络异常，回复内容已为您保留，请重试', 'err');
+      } finally {
+        delete form.dataset.submitting;
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = origLabel;
+        }
+      }
+    });
+  }
+
+  initAjaxComments();
   initNavDropdowns();
   initEmailVerificationCodes();
   initModals();

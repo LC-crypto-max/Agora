@@ -31,10 +31,11 @@ func (s *Server) handleAPILoungeList(w http.ResponseWriter, r *http.Request) {
 		s.writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "加载实时广场失败"})
 		return
 	}
-	online := s.broker.OnlineUserCount()
+	onlineUsers := s.broker.OnlineUsers()
 	s.writeJSON(w, http.StatusOK, map[string]any{
-		"online":   online,
-		"messages": msgs,
+		"online":       len(onlineUsers),
+		"online_users": onlineUsers,
+		"messages":     msgs,
 	})
 }
 
@@ -91,12 +92,14 @@ func (s *Server) handleAPILoungePost(w http.ResponseWriter, r *http.Request) {
 		s.writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "发送失败"})
 		return
 	}
+	onlineUsers := s.broker.OnlineUsers()
 	s.broker.PublishWithNotify(r.Context(), realtime.Message{
 		Channel: "lounge",
 		Event:   "lounge_msg",
 		Data: map[string]any{
-			"message": msg,
-			"online":  s.broker.OnlineUserCount(),
+			"message":      msg,
+			"online":       len(onlineUsers),
+			"online_users": onlineUsers,
 		},
 	})
 	s.emit(r.Context(), "lounge.message", u.Username, "在实时广场发言", nil)

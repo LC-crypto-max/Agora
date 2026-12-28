@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -33,6 +34,19 @@ func (m *throttleMockStore) CreateLoungeMessage(_ context.Context, msg *model.Lo
 
 func (m *throttleMockStore) GetUserBySessionHash(_ context.Context, _ string) (*model.User, error) {
 	return &model.User{ID: 1, Username: "admin1", DisplayName: "那一瞬间", Role: model.RoleMember}, nil
+}
+
+func (m *throttleMockStore) CreateComment(_ context.Context, cm *model.Comment) error {
+	cm.ID = 99
+	cm.FloorNo = 2
+	return nil
+}
+
+func (m *throttleMockStore) ListPosts(_ context.Context, _ model.PostFilter) ([]model.Post, int, error) {
+	return []model.Post{
+		{ID: 1, CategoryName: "综合讨论", AuthorDisplayName: "管理员", Title: "置顶欢迎帖", Body: "置顶内容", IsPinned: true, IsFeatured: true, CreatedAt: time.Now()},
+		{ID: 2, CategoryName: "技术讨论", AuthorDisplayName: "小林", Title: "非置顶活跃讨论帖", Body: "热议正文", LikeCount: 5, CommentCount: 4, CreatedAt: time.Now()},
+	}, 2, nil
 }
 
 func TestActionThrottleWindowAndNotifyDedup(t *testing.T) {
@@ -141,5 +155,48 @@ func TestFollowAndLoungeGentleRateLimitAndNotificationDedup(t *testing.T) {
 	srv.ServeHTTP(lRec4, lReq4)
 	if lRec4.Code != http.StatusTooManyRequests || !strings.Contains(lRec4.Body.String(), "稍等") {
 		t.Fatalf("expected 429 gentle hint on 4th rapid lounge message, got %d: %s", lRec4.Code, lRec4.Body.String())
+	}
+}
+
+func TestReplyMentionDedupAndHomeSpotlightAndPresenceSSR(t *testing.T) {
+	st := &throttleMockStore{}
+	srv, err := NewServer(st, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie := &http.Cookie{Name: auth.SessionCookieName, Value: "valid-token"}
+
+	// 1. Replying to post (AuthorID=2, username=linus_gopher) AND @linus_gopher in body must send ONLY 1 notification!
+	form := url.Values{"body": {"赞同 @linus_gopher 的观点，写得很清楚"}}
+	cReq := httptest.NewRequest(http.MethodPost, "/posts/10/comments", strings.NewReader(form.Encode()))
+	cReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	cReq.Header.Set("Accept", "application/json")
+	cReq.AddCookie(cookie)
+	cRec := httptest.NewRecorder()
+	srv.ServeHTTP(cRec, cReq)
+	if cRec.Code != http.StatusCreated || !strings.Contains(cRec.Body.String(), `"redirect_url":"/posts/10#comment-99"`) {
+		t.Fatalf("expected 201 JSON comment response with redirect_url, got %d: %s", cRec.Code, cRec.Body.String())
+	}
+	if len(st.createdNotifs) != 1 {
+		t.Fatalf("expected exactly 1 deduplicated notification (not reply+mention duplicate), got %d", len(st.createdNotifs))
+	}
+
+	// 2. Home SSR picks non-pinned post for Spotlight AND includes logged-in real user in online count & names.
+	hReq := httptest.NewRequest(http.MethodGet, "/", nil)
+	hReq.AddCookie(cookie)
+	hRec := httptest.NewRecorder()
+	srv.ServeHTTP(hRec, hReq)
+	if hRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on home, got %d", hRec.Code)
+	}
+	html := hRec.Body.String()
+	// Spotlight tile should feature the non-pinned lively post instead of duplicating the pinned post.
+	spotIdx := strings.Index(html, "bento-spotlight")
+	liveIdx := strings.Index(html, "bento-live")
+	if spotIdx < 0 || liveIdx < spotIdx || !strings.Contains(html[spotIdx:liveIdx], "非置顶活跃讨论帖") {
+		t.Fatal("expected Spotlight tile to pick non-pinned lively post instead of duplicating pinned post")
+	}
+	if !strings.Contains(html, `id="home-online-count">1<`) || !strings.Contains(html, "当前在线：那一瞬间") {
+		t.Fatal("expected SSR home page to display steady online count 1 and active user name immediately")
 	}
 }

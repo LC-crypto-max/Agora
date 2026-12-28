@@ -204,7 +204,13 @@
 
     <section class="comments-section" id="comments">
       <div class="comments-toolbar">
-        <h2 class="section-heading">全部楼层（{{len $d.Comments}} 楼）</h2>
+        <h2 class="section-heading">
+          {{if or $d.OnlyOP $d.StanceFilter}}
+            筛选楼层（{{len $d.Comments}} 个主楼 / 主题共 {{$p.CommentCount}} 条回复）
+          {{else}}
+            全部讨论（{{$p.CommentCount}} 条回复 · {{len $d.Comments}} 个主楼）
+          {{end}}
+        </h2>
         <div class="comment-filter-bar">
           {{if eq $p.PostType "debate"}}
             <a href="/posts/{{$p.ID}}?csort={{$d.CommentSort}}#comments" class="mode-pill {{if not $d.StanceFilter}}active{{end}}">全部立场</a>
@@ -349,7 +355,7 @@
               {{end}}
 
               {{if and $u (not $p.IsLocked)}}
-              <form action="/posts/{{$p.ID}}/comments" method="post" class="sub-reply-form hidden" id="subform-{{$cm.ID}}">
+              <form action="/posts/{{$p.ID}}/comments" method="post" class="sub-reply-form hidden" id="subform-{{$cm.ID}}" data-ajax-comment>
                 <input type="hidden" name="root_comment_id" value="{{$cm.ID}}">
                 <input type="hidden" name="reply_to_user_id" value="" data-reply-to-input>
                 <div class="sub-form-row">
@@ -370,7 +376,7 @@
           <p class="muted">该主题已被管理员锁定，暂不接受新回复。</p>
         {{else if $u}}
           <h3>发表回复（支持 Markdown、@用户名 与 #楼层引用）{{if $p.IsLocked}} <span class="badge badge-lock">管理员可回复锁定主题</span>{{end}}</h3>
-          <form action="/posts/{{$p.ID}}/comments" method="post" class="stack-form" data-draft-key="reply-{{$p.ID}}">
+          <form action="/posts/{{$p.ID}}/comments" method="post" class="stack-form" data-draft-key="reply-{{$p.ID}}" data-ajax-comment>
             {{if eq $p.PostType "debate"}}
             <div class="stance-picker">
               <span class="small-text muted">选择你的辩论立场：</span>
@@ -474,7 +480,7 @@
       <button type="button" class="icon-btn" data-close-composer title="关闭">✕</button>
     </div>
   </div>
-  <form action="/posts/{{$p.ID}}/comments" method="post" class="composer-body" data-draft-key="float-reply-{{$p.ID}}">
+  <form action="/posts/{{$p.ID}}/comments" method="post" class="composer-body" data-draft-key="float-reply-{{$p.ID}}" data-ajax-comment>
     <textarea id="floating-reply-input" name="body" rows="4" required minlength="2" maxlength="5000" placeholder="边翻楼边写回复，选中正文任意文字即可点击引用…"></textarea>
     <div class="composer-foot">
       <span class="muted small-text">支持 Markdown / @提及 / #楼层引用</span>

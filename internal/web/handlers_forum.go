@@ -30,6 +30,7 @@ type homeViewData struct {
 	HotTags           []model.TagStat
 	ActivePredictions []model.Prediction
 	OnlineCount       int
+	OnlineUsers       []realtime.OnlineUser
 	Total             int
 	Page              int
 	TotalPages        int
@@ -227,15 +228,40 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	activePreds := s.safePredictions(r.Context(), filter.ViewerID, 2)
 	var spotlight *model.Post
 	if len(posts) > 0 {
-		spotlight = &posts[0]
+		// Prefer a non-pinned lively/featured/debate post so Spotlight doesn't duplicate the pinned top row.
+		bestIdx := -1
+		bestScore := -1
 		for i := range posts {
-			if posts[i].PostType == model.PostTypeDebate || posts[i].IsFeatured {
-				spotlight = &posts[i]
-				break
+			if posts[i].IsPinned {
+				continue
+			}
+			score := posts[i].LikeCount*2 + posts[i].CommentCount*3
+			if posts[i].IsFeatured {
+				score += 20
+			}
+			if posts[i].PostType == model.PostTypeDebate {
+				score += 10
+			}
+			if bestIdx == -1 || score > bestScore {
+				bestIdx = i
+				bestScore = score
 			}
 		}
+		if bestIdx >= 0 {
+			spotlight = &posts[bestIdx]
+		} else {
+			spotlight = &posts[0]
+		}
 	}
-	onlineCount := s.broker.OnlineUserCount()
+	if u := s.currentUser(r); u != nil && u.ID > 0 && !u.IsDemoAccount() && s.broker != nil {
+		s.broker.TouchUser(realtime.OnlineUser{
+			ID:          u.ID,
+			Username:    u.Username,
+			DisplayName: u.DisplayName,
+		})
+	}
+	onlineUsers := s.broker.OnlineUsers()
+	onlineCount := len(onlineUsers)
 	totalPages := (total + pageSize - 1) / pageSize
 	if totalPages < 1 {
 		totalPages = 1
@@ -269,6 +295,7 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 			HotTags:           hotTags,
 			ActivePredictions: activePreds,
 			OnlineCount:       onlineCount,
+			OnlineUsers:       onlineUsers,
 			Total:             total,
 			Page:              page,
 			TotalPages:        totalPages,
@@ -439,7 +466,7 @@ func (s *Server) handleCreatePost(w http.ResponseWriter, r *http.Request) {
 	}
 	_, _ = s.store.AddUserXP(r.Context(), u.ID, xpGain)
 	mentions := markdown.ExtractMentions(body)
-	s.notifyMentions(r.Context(), u, mentions, post.ID, nil, post.Title)
+	s.notifyMentions(r.Context(), u, mentions, post.ID, nil, post.Title, map[int64]bool{u.ID: true})
 
 	s.emit(r.Context(), "post.created", u.Username, "发布了新主题："+post.Title, map[string]string{
 		"post_id":   strconv.FormatInt(post.ID, 10),
@@ -521,6 +548,13 @@ func (s *Server) handlePostDetail(w http.ResponseWriter, r *http.Request) {
 	authorFollowers, _, followedAuthor, _ := s.store.GetFollowStats(r.Context(), post.AuthorID, viewerID)
 	liveReaders := s.broker.SubscriberCount(fmt.Sprintf("post:%d", postID))
 
+	maxFloor := len(comments) + 1
+	for _, cm := range comments {
+		if cm.FloorNo > maxFloor {
+			maxFloor = cm.FloorNo
+		}
+	}
+
 	s.render(w, r, "post_detail.html", http.StatusOK, PageData{
 		Title:           post.Title + " · Agora",
 		MetaDescription: markdown.Excerpt(post.Body, 160),
@@ -547,7 +581,7 @@ func (s *Server) handlePostDetail(w http.ResponseWriter, r *http.Request) {
 			LiveReaders:     liveReaders,
 			AuthorFollowers: authorFollowers,
 			FollowedAuthor:  followedAuthor,
-			TotalFloors:     len(comments) + 1,
+			TotalFloors:     maxFloor,
 		},
 	})
 }
@@ -931,7 +965,7 @@ func (s *Server) handleCreateComment(w http.ResponseWriter, r *http.Request) {
 			fmt.Sprintf("%s 在《%s》的楼中楼回复了你", u.DisplayName, post.Title))
 		notified[*cm.ReplyToUserID] = true
 	}
-	s.notifyMentions(r.Context(), u, markdown.ExtractMentions(body), postID, &cm.ID, post.Title)
+	s.notifyMentions(r.Context(), u, markdown.ExtractMentions(body), postID, &cm.ID, post.Title, notified)
 
 	// Push live SSE update to all viewers on this post
 	s.broker.PublishWithNotify(r.Context(), realtime.Message{
@@ -948,6 +982,7 @@ func (s *Server) handleCreateComment(w http.ResponseWriter, r *http.Request) {
 	})
 
 	s.emit(r.Context(), "comment.created", u.Username, fmt.Sprintf("在主题 #%d 发表了回复", postID), nil)
+	redirectURL := fmt.Sprintf("/posts/%d#comment-%d", postID, cm.ID)
 	if wantsJSON(r) {
 		s.writeJSON(w, http.StatusCreated, map[string]any{
 			"id":              cm.ID,
@@ -956,10 +991,11 @@ func (s *Server) handleCreateComment(w http.ResponseWriter, r *http.Request) {
 			"rendered_html":   string(s.md.Render(cm.Body).HTML),
 			"author_name":     u.DisplayName,
 			"author_username": u.Username,
+			"redirect_url":    redirectURL,
 		})
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/posts/%d#comment-%d", postID, cm.ID), http.StatusSeeOther)
+	http.Redirect(w, r, redirectURL, http.StatusSeeOther)
 }
 
 func (s *Server) handleDeleteComment(w http.ResponseWriter, r *http.Request) {

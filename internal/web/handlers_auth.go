@@ -259,11 +259,15 @@ func (s *Server) handleRegisterSubmit(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	u := s.currentUser(r)
 	if cookie, err := r.Cookie(auth.SessionCookieName); err == nil && cookie.Value != "" {
 		if err := s.store.DeleteSession(r.Context(), auth.HashToken(cookie.Value)); err != nil {
 			http.Error(w, "退出失败，请重试", http.StatusInternalServerError)
 			return
 		}
+	}
+	if u != nil && u.ID > 0 && s.broker != nil {
+		s.broker.MarkUserOffline(u.ID)
 	}
 	auth.ClearSessionCookie(w, s.isSecure(r))
 	s.redirectWithFlash(w, r, "/", "ok", "已安全退出登录")
