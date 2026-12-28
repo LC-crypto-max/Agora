@@ -66,6 +66,12 @@ func (s *Server) handleAPILoungePost(w http.ResponseWriter, r *http.Request) {
 		s.writeJSON(w, http.StatusBadRequest, map[string]string{"error": "发言内容需在 1-240 字之间"})
 		return
 	}
+	if ok, wait := s.throttle.Allow(fmt.Sprintf("lounge:%d", u.ID), 3, 10*time.Second); !ok {
+		s.writeJSON(w, http.StatusTooManyRequests, map[string]string{
+			"error": fmt.Sprintf("发言有点快，请稍等 %s 后再发", waitSecondsText(wait)),
+		})
+		return
+	}
 	if s.filter != nil {
 		if check := s.filter.CheckDanmaku(body); check.Blocked {
 			s.writeJSON(w, http.StatusBadRequest, map[string]string{"error": check.Reason})

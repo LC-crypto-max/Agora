@@ -48,6 +48,7 @@ type Server struct {
 	mailer       *mailer.Service
 	filter       *moderation.Filter
 	loginGuard   *auth.LoginGuard
+	throttle     *actionThrottle
 	templates    map[string]*template.Template
 	assetVersion string
 	handler      http.Handler
@@ -113,6 +114,7 @@ func NewServerWithOptions(st store.Store, eng *search.Engine, reg *plugin.Regist
 		mailer:       mailSvc,
 		filter:       contentFilter,
 		loginGuard:   auth.NewLoginGuard(5, 15*time.Minute, 5*time.Minute),
+		throttle:     newActionThrottle(),
 		templates:    tmpls,
 		assetVersion: computeAssetVersion(),
 	}

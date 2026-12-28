@@ -233,8 +233,15 @@
       btn.disabled = true;
       try {
         const resp = await fetch(form.action, { method: 'POST', headers: FETCH_HEADERS });
-        if (!resp.ok) throw new Error();
-        const data = await resp.json();
+        const data = await resp.json().catch(() => ({}));
+        if (resp.status === 429) {
+          toast(data.error || '操作有点频繁，请稍候再试', 'warn');
+          return;
+        }
+        if (!resp.ok) {
+          toast(data.error || '关注操作失败', 'err');
+          return;
+        }
         const lbl = btn.querySelector('[data-follow-label]');
         if (lbl) lbl.textContent = data.following ? '已关注' : '＋ 关注';
         btn.classList.toggle('btn-ghost', Boolean(data.following));
@@ -1399,6 +1406,10 @@
           }),
         });
         const data = await resp.json().catch(() => ({}));
+        if (resp.status === 429) {
+          toast(data.error || '发言有点快，请稍候再试', 'warn');
+          return;
+        }
         if (!resp.ok) {
           toast(data.error || (resp.status === 401 ? '请先登录后再发言' : '发送失败，请重试'), 'err');
           return;

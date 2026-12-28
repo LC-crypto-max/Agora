@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/LC-crypto-max/agora/internal/level"
 	"github.com/LC-crypto-max/agora/internal/markdown"
@@ -854,6 +855,15 @@ func (s *Server) handleCreateComment(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.redirectWithFlash(w, r, fmt.Sprintf("/posts/%d", postID), "err", "回复内容需在 2-5000 个字符之间")
+		return
+	}
+	if ok, wait := s.throttle.Allow(fmt.Sprintf("comment:%d", u.ID), 5, 15*time.Second); !ok {
+		hint := fmt.Sprintf("回复有点频繁，请稍等 %s 后再发", waitSecondsText(wait))
+		if wantsJSON(r) {
+			s.writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": hint})
+			return
+		}
+		s.redirectWithFlash(w, r, fmt.Sprintf("/posts/%d", postID), "err", hint)
 		return
 	}
 	if s.filter != nil {
