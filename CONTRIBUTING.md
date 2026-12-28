@@ -26,6 +26,12 @@ go vet ./...
 go test -race -v -count=1 ./...
 ```
 
+### 哪些测试文件需要提交
+
+- 正式测试和对应代码一起提交，例如 `internal/web/export_test.go`。GitHub Actions 会运行这些测试。
+- 只在本机使用的临时测试放在对应包内，命名为 `local_test.go` 或 `*_local_test.go`，例如 `internal/web/export_local_test.go`。本地 `go test` 仍会运行它们，Git 默认忽略。准备提交时改成普通的 `*_test.go` 文件名。
+- 覆盖率报告放在 `coverage/`，其他测试输出放在 `test-results/`。这些目录和常见的 `coverage.out`、`coverage.html`、`*.test`、`*.pprof` 都已加入忽略规则。
+
 ## 2. 扩展站内搜索与论坛插件
 
 ### A. 新增搜索排序算法（`internal/search`）
