@@ -1140,9 +1140,9 @@
       e.preventDefault();
       const id = btn.dataset.peekPost;
       drawer.classList.remove('hidden');
-      if (titleEl) titleEl.textContent = '正在加载悬浮速览…';
+      if (titleEl) titleEl.textContent = '正在加载…';
       if (fullLink) fullLink.href = `/posts/${id}`;
-      bodyEl.innerHTML = '<p class="muted">加载主题内容与讨论中…</p>';
+      bodyEl.innerHTML = '<p class="muted">正在加载讨论…</p>';
       try {
         const resp = await fetch(`/api/v1/posts/${id}`, { headers: FETCH_HEADERS });
         if (!resp.ok) throw new Error();
@@ -1154,7 +1154,7 @@
 
         const meta = document.createElement('div');
         meta.className = 'peek-meta muted small-text';
-        meta.textContent = `作者：${p.author_display_name} (@${p.author_username}) · ▲ ${p.like_count} 赞 · 💬 ${p.comment_count} 回复 · 约 ${data.read_minutes || 1} 分钟阅读`;
+        meta.textContent = `${p.author_display_name} (@${p.author_username}) · ${p.like_count} 赞 · ${p.comment_count} 条回复 · 约 ${data.read_minutes || 1} 分钟`;
 
         const content = document.createElement('div');
         content.className = 'markdown-body peek-markdown';
@@ -1167,7 +1167,7 @@
           const blSec = document.createElement('div');
           blSec.className = 'peek-section';
           const h = document.createElement('h4');
-          h.textContent = `🔗 反向引用 (${data.backlinks.length})`;
+          h.textContent = `反向引用 (${data.backlinks.length})`;
           blSec.appendChild(h);
           data.backlinks.forEach(b => {
             const a = document.createElement('a');
@@ -1184,7 +1184,7 @@
           const cmSec = document.createElement('div');
           cmSec.className = 'peek-section';
           const h = document.createElement('h4');
-          h.textContent = `💬 精选楼层（前 ${comments.length} 楼）`;
+          h.textContent = `前 ${comments.length} 条回复`;
           cmSec.appendChild(h);
           comments.forEach(c => {
             const item = document.createElement('div');
@@ -1361,7 +1361,7 @@
         const names = onlineUsers.map(u => u.display_name || u.username).filter(Boolean);
         const summary = names.length > 0
           ? `当前在线：${names.slice(0, 6).join('、')}${names.length > 6 ? ` 等 ${names.length} 人` : ''}`
-          : '实时广场聊天、同屏共读与轻弹幕互动，随时加入当前讨论。';
+          : '暂时没有成员在线。';
         const homeNames = document.getElementById('home-online-names');
         if (homeNames) homeNames.textContent = summary;
         if (onlineText && names.length > 0) {
@@ -1488,7 +1488,9 @@
       list.classList.remove('feed-mode-list', 'feed-mode-grid', 'feed-mode-compact');
       list.classList.add(`feed-mode-${mode}`);
       switcher.querySelectorAll('[data-feed-layout]').forEach(b => {
-        b.classList.toggle('active', b.dataset.feedLayout === mode);
+        const selected = b.dataset.feedLayout === mode;
+        b.classList.toggle('active', selected);
+        b.setAttribute('aria-pressed', String(selected));
       });
     }
 
@@ -1563,7 +1565,7 @@
   }
 
   function initNavDropdowns() {
-    const menus = document.querySelectorAll('details.nav-more');
+    const menus = document.querySelectorAll('details.nav-more, details.mobile-categories');
     if (!menus.length) return;
     document.addEventListener('click', e => {
       menus.forEach(m => {

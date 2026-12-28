@@ -190,11 +190,19 @@ func TestReplyMentionDedupAndHomeSpotlightAndPresenceSSR(t *testing.T) {
 		t.Fatalf("expected 200 on home, got %d", hRec.Code)
 	}
 	html := hRec.Body.String()
-	// Spotlight tile should feature the non-pinned lively post instead of duplicating the pinned post.
+	// The feed also contains both titles, so check the spotlight in isolation.
 	spotIdx := strings.Index(html, "bento-spotlight")
+	feedIdx := strings.Index(html, `id="feed-discussion-list"`)
 	liveIdx := strings.Index(html, "bento-live")
-	if spotIdx < 0 || liveIdx < spotIdx || !strings.Contains(html[spotIdx:liveIdx], "非置顶活跃讨论帖") {
-		t.Fatal("expected Spotlight tile to pick non-pinned lively post instead of duplicating pinned post")
+	if spotIdx < 0 || feedIdx <= spotIdx || liveIdx <= feedIdx {
+		t.Fatal("expected focus story, discussion list and online panel in reading order")
+	}
+	cover := html[spotIdx:feedIdx]
+	if !strings.Contains(cover, "非置顶活跃讨论帖") || strings.Contains(cover, "置顶欢迎帖") {
+		t.Fatal("expected spotlight to feature the active non-pinned post")
+	}
+	if !strings.Contains(cover, `class="cover-art"`) || !strings.Contains(cover, `data-peek-post=`) {
+		t.Fatal("expected illustration and quick preview for the focus story")
 	}
 	if !strings.Contains(html, `id="home-online-count">1<`) || !strings.Contains(html, "当前在线：那一瞬间") {
 		t.Fatal("expected SSR home page to display steady online count 1 and active user name immediately")
