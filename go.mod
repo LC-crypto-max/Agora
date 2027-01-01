@@ -3,7 +3,7 @@ module github.com/LC-crypto-max/agora
 go 1.26.0
 
 require (
-	github.com/jackc/pgx/v5 v5.14.0
+	github.com/jackc/pgx/v5 v5.14.1
 	github.com/microcosm-cc/bluemonday v1.0.27
 	github.com/redis/go-redis/v9 v9.24.1
 	github.com/yuin/goldmark v1.8.8
